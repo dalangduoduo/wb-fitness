@@ -23,15 +23,37 @@ const CATEGORIES = [
 ];
 
 let _cache = null;
+let _source = null; // 'fs' | 'http' | null
 
-/** 加载动作数据（内存缓存，仅一次） */
+/** 加载动作数据（内存缓存，仅一次；fs 通道） */
 function loadExercises() {
   if (_cache) return _cache;
   if (!fs.existsSync(DATA_PATH)) {
     throw new Error('找不到动作数据库: ' + DATA_PATH);
   }
   _cache = JSON.parse(fs.readFileSync(DATA_PATH, 'utf8'));
+  _source = 'fs';
   return _cache;
+}
+
+/**
+ * 通过外部文本注入数据（Vercel Serverless 兜底：fs 读不到时
+ * 由入口 fetch 同域 CDN 静态资源，解析后注入）
+ */
+function initFromText(jsonText) {
+  _cache = JSON.parse(jsonText);
+  _source = 'http';
+  return _cache;
+}
+
+/** 数据是否已加载（供入口判断是否需要兜底拉取） */
+function hasData() {
+  return !!_cache;
+}
+
+/** 数据来源：'fs'（本地/云服务器）| 'http'（Vercel CDN 兜底）| null（未加载） */
+function getSource() {
+  return _source;
 }
 
 function getCached() {
@@ -168,6 +190,9 @@ function getById(id) {
 module.exports = {
   CATEGORIES,
   loadExercises,
+  initFromText,
+  hasData,
+  getSource,
   getCached,
   filterByCategory,
   filterByEquipment,
