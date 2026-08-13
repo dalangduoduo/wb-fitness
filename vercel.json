@@ -1,7 +1,6 @@
 {
   "version": 2,
   "buildCommand": null,
-  "installCommand": "cd backend && npm install --production",
   "outputDirectory": ".",
   "functions": {
     "api/index.js": {

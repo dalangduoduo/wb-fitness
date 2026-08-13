@@ -1,0 +1,14 @@
+{
+  "name": "wb-fitness",
+  "version": "1.0.0",
+  "private": true,
+  "description": "我AI健身 - AI健身教练（Vercel Serverless 部署根依赖）",
+  "engines": {
+    "node": ">=18"
+  },
+  "dependencies": {
+    "cors": "^2.8.5",
+    "dotenv": "^16.4.5",
+    "express": "^4.19.2"
+  }
+}
