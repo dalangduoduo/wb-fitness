@@ -1,0 +1,120 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<!-- ==========================================================================
+  我AI健身 - 关于网站
+  文件作用：网站介绍、数据来源、版权声明、使用说明
+  修改时间：2026-08-12
+  功能说明：
+    1. 项目介绍与定位（个人非商业学习项目）
+    2. 数据来源与许可（exercises-dataset / Gym visual）
+    3. 功能特性列表
+    4. 使用说明（数据加载方式）
+  依赖：css/style.css、js/theme.js、js/storage.js、js/data.js、js/ui.js
+  ========================================================================== -->
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <meta name="description" content="关于我AI健身 - 数据来源、版权声明与使用说明。">
+  <title>关于网站 - 我AI健身</title>
+  <link rel="stylesheet" href="css/style.css">
+</head>
+<body>
+
+  <!-- 导航占位（js/ui.js 注入） -->
+  <div id="site-nav"></div>
+
+  <main class="page-main">
+    <div class="container" style="max-width:860px;">
+
+      <h1 class="section-title">关于网站</h1>
+      <p class="section-subtitle">了解「我AI健身」的项目背景与数据来源</p>
+
+      <!-- ═══════════ 项目介绍 ═══════════ -->
+      <section class="about-card">
+        <h3>💪 关于项目</h3>
+        <p>
+          <strong>我AI健身</strong> 是一个个人非商业项目，基于开源的
+          <a href="https://github.com/hasaneyldrm/exercises-dataset" target="_blank" rel="noopener">exercises-dataset</a>
+          数据集构建，用于健身动作的学习、展示与练习参考。
+        </p>
+        <p>网站目标：让普通健身爱好者通过简洁、直观的界面，快速认识每个动作的</p>
+        <ul>
+          <li>正确的动作要领与分步教学</li>
+          <li>目标肌群与参与的肌肉</li>
+          <li>所需器械与训练建议</li>
+          <li>推荐的组数与次数</li>
+        </ul>
+        <p style="margin-top:12px;color:var(--text-tertiary);font-size:13px;">
+          本站不涉及支付、会员、广告与任何商业功能，仅供个人学习使用。
+        </p>
+      </section>
+
+      <!-- ═══════════ 功能特性 ═══════════ -->
+      <section class="about-card">
+        <h3>✨ 网站功能</h3>
+        <ul>
+          <li><strong>AI 健身教练：</strong>随时对话，回答训练问题、推荐动作（基于 DeepSeek，可替换模型）</li>
+          <li><strong>AI 个性化计划：</strong>填写画像 → 生成周训练计划，动作全部来自真实动作库，不虚构</li>
+          <li><strong>训练打卡：</strong>完成训练一键打卡，自动统计打卡天数、总时长与连续天数</li>
+          <li><strong>计划调整：</strong>训练时间变化时，一键让 AI 重新编排计划</li>
+          <li><strong>首页今日训练：</strong>每天自动指向 AI 计划中「该练的那一天」，练完自动切换</li>
+          <li><strong>动作大全：</strong>1324 个动作，支持中英文搜索、部位分类、器械筛选</li>
+          <li><strong>动作详情：</strong>静态图 + GIF 动画演示、分步教学、训练技巧</li>
+          <li><strong>收藏与浏览记录：</strong>收藏常用动作，自动记录最近查看</li>
+          <li><strong>深色模式：</strong>一键切换，适配夜间使用</li>
+        </ul>
+      </section>
+
+      <!-- ═══════════ 数据来源 ═══════════ -->
+      <section class="about-card">
+        <h3>📊 数据来源</h3>
+        <p>
+          动作数据（名称、部位、器械、目标肌群、多语言教学指令）来自开源项目
+          <a href="https://github.com/hasaneyldrm/exercises-dataset" target="_blank" rel="noopener">exercises-dataset</a>
+          （MIT License），共 1324 个动作，覆盖 10 种身体部位与 28 种器械类型。
+        </p>
+        <p>
+          动作缩略图与 GIF 动画为
+          <a href="https://gymvisual.com/" target="_blank" rel="noopener">Gym visual</a>
+          版权所有，本数据集经授权以 180×180 分辨率分发。
+        </p>
+        <p style="font-size:13px;color:var(--text-tertiary);">
+          版权声明：© Gym visual — https://gymvisual.com/ （每个动作数据均保留 attribution 字段）
+        </p>
+      </section>
+
+      <!-- ═══════════ 使用说明 ═══════════ -->
+      <section class="about-card">
+        <h3>🖥️ 使用说明</h3>
+        <ul>
+          <li><strong>完整功能（AI 对话 / AI 计划）：</strong>需要启动本地后端，见根目录 <code>DEPLOY.md</code>。
+            一键启动：<code>cd backend &amp;&amp; npm install &amp;&amp; npm start</code>，然后访问
+            <code>http://localhost:8642</code>。</li>
+          <li><strong>纯静态浏览（无 AI）：</strong>通过本地服务器（如 <code>python -m http.server</code>）
+            或在 GitHub Pages 上部署即可浏览动作库；AI 功能会显示「离线模式」并自动降级。</li>
+          <li><strong>数据加载：</strong>页面通过 fetch 加载 <code>data/exercises.json</code>（约 17MB），
+            首次加载需稍等片刻。</li>
+          <li><strong>本地存储：</strong>收藏、画像、训练记录与 AI 计划保存在浏览器 localStorage，
+            清除浏览器数据会一并清空。</li>
+          <li><strong>隐私：</strong>画像仅在生成计划时发送给 AI 接口，Key 只存于后端，个人数据仅保存在你的浏览器中。</li>
+        </ul>
+      </section>
+
+    </div>
+  </main>
+
+  <!-- 页脚占位（js/ui.js 注入） -->
+  <div id="site-footer"></div>
+
+  <!-- ═══════════ 脚本 ═══════════ -->
+  <script src="js/theme.js"></script>
+  <script src="js/storage.js"></script>
+  <script src="js/data.js"></script>
+  <script src="js/ui.js"></script>
+  <script>
+    /* ── 关于页逻辑：仅注入导航与页脚 ─────────── */
+    WBUI.renderNav('about.html');
+    WBUI.renderFooter();
+  </script>
+</body>
+</html>

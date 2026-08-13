@@ -1,0 +1,201 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<!-- ==========================================================================
+  我AI健身 - 动作大全
+  文件作用：浏览全部 1324 个健身动作，支持搜索、分类筛选、分页
+  修改时间：2026-08-12
+  功能说明：
+    1. 搜索框：中英文实时搜索（防抖 300ms）
+    2. 分类按钮：全部/胸部/背部/肩部/腿部/腹肌/手臂
+    3. 卡片网格：每页 24 个，分页浏览，图片懒加载
+    4. 点击卡片进入详情页；图片右上角可收藏
+    5. 深色模式切换（js/theme.js）
+  依赖：css/style.css、js/theme.js、js/storage.js、js/data.js、js/ui.js
+  ========================================================================== -->
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <meta name="description" content="健身动作大全 - 浏览全部 1324 个健身动作，支持中英文搜索与部位分类筛选。">
+  <title>动作大全 - 我AI健身</title>
+  <link rel="stylesheet" href="css/style.css">
+</head>
+<body>
+
+  <!-- 导航占位（js/ui.js 注入） -->
+  <div id="site-nav"></div>
+
+  <main class="page-main">
+    <div class="container">
+
+      <!-- ═══════════ 页头 ═══════════ -->
+      <h1 class="section-title">动作大全</h1>
+      <p class="section-subtitle">共 <span id="totalCount">—</span> 个动作 · 支持中英文搜索与部位筛选</p>
+
+      <!-- ═══════════ 搜索框 ═══════════ -->
+      <div class="search-box">
+        <span class="search-icon">🔍</span>
+        <input type="search" id="searchInput" placeholder="搜索动作名称 / 目标肌群 / 器械，如：push、chest、squat、深蹲、哑铃…"
+               autocomplete="off">
+      </div>
+
+      <!-- ═══════════ 分类筛选按钮 ═══════════ -->
+      <div class="filter-bar" id="filterBar">
+        <!-- JS 渲染：分类按钮 -->
+      </div>
+
+      <!-- ═══════════ 动作卡片网格 ═══════════ -->
+      <div class="card-grid" id="cardGrid">
+        <!-- JS 渲染：骨架屏 → 动作卡片 -->
+      </div>
+
+      <!-- ═══════════ 分页 ═══════════ -->
+      <div class="pagination" id="pagination"></div>
+      <div class="page-info" id="pageInfo"></div>
+
+    </div>
+  </main>
+
+  <!-- 页脚占位（js/ui.js 注入） -->
+  <div id="site-footer"></div>
+
+  <!-- ═══════════ 脚本 ═══════════ -->
+  <script src="js/theme.js"></script>
+  <script src="js/storage.js"></script>
+  <script src="js/data.js"></script>
+  <script src="js/exerciseService.js"></script>
+  <script src="js/ui.js"></script>
+  <script>
+    /* ── 动作大全逻辑 ─────────────────────────── */
+    (function () {
+      'use strict';
+
+      // 注入导航与页脚
+      WBUI.renderNav('exercise.html');
+      WBUI.renderFooter();
+
+      /** 当前筛选分类（'all' 或分类 id） */
+      var currentCategory = 'all';
+      /** 当前搜索词 */
+      var currentKeyword = '';
+      /** 当前页（从 1 起） */
+      var currentPage = 1;
+      /** 当前结果列表（筛选+搜索后） */
+      var currentList = [];
+      /** 搜索防抖定时器 */
+      var searchTimer = null;
+
+      /** 相关 DOM */
+      var cardGrid = document.getElementById('cardGrid');
+      var paginationEl = document.getElementById('pagination');
+      var pageInfoEl = document.getElementById('pageInfo');
+      var searchInput = document.getElementById('searchInput');
+      var filterBar = document.getElementById('filterBar');
+      var totalCountEl = document.getElementById('totalCount');
+
+      /** 初始化分类按钮 */
+      function renderFilterBar() {
+        var cats = WBService.CATEGORIES;
+        var html = '<button class="filter-chip' + (currentCategory === 'all' ? ' active' : '') +
+          '" data-cat="all">全部</button>';
+        cats.forEach(function (cat) {
+          html += '<button class="filter-chip' + (currentCategory === cat.id ? ' active' : '') +
+            '" data-cat="' + cat.id + '">' + cat.label + ' ' + cat.en + '</button>';
+        });
+        filterBar.innerHTML = html;
+
+        // 绑定分类点击
+        filterBar.querySelectorAll('.filter-chip').forEach(function (chip) {
+          chip.addEventListener('click', function () {
+            currentCategory = chip.getAttribute('data-cat');
+            currentPage = 1;
+            filterBar.querySelectorAll('.filter-chip').forEach(function (c) {
+              c.classList.toggle('active', c === chip);
+            });
+            refresh();
+          });
+        });
+      }
+
+      /**
+       * 刷新：重新过滤 → 重新分页渲染
+       */
+      function refresh() {
+        // 1. 分类过滤（统一走 WBService 数据层）
+        var list = WBService.filterByCategory(currentCategory);
+        // 2. 关键词搜索
+        list = WBService.search(currentKeyword, list);
+        currentList = list;
+
+        totalCountEl.textContent = list.length;
+
+        // 3. 分页切片
+        var pageSize = WBUI.PAGE_SIZE;
+        var totalPages = Math.max(1, Math.ceil(list.length / pageSize));
+        if (currentPage > totalPages) currentPage = totalPages;
+        var start = (currentPage - 1) * pageSize;
+        var pageItems = list.slice(start, start + pageSize);
+
+        // 4. 渲染
+        if (pageItems.length === 0) {
+          WBUI.showEmpty(cardGrid, currentKeyword
+            ? '没有找到与「' + currentKeyword + '」匹配的动作，换个关键词试试'
+            : '该分类下暂无动作');
+          paginationEl.innerHTML = '';
+          pageInfoEl.textContent = '';
+          return;
+        }
+        WBUI.renderCards(cardGrid, pageItems);
+        WBUI.renderPagination(paginationEl, currentPage, totalPages, function (page) {
+          currentPage = page;
+          refresh();
+          // 翻页后回到顶部，保证体验
+          window.scrollTo({ top: 0, behavior: 'smooth' });
+        });
+        pageInfoEl.textContent = '第 ' + currentPage + ' / ' + totalPages + ' 页 · 共 ' + list.length + ' 个动作';
+      }
+
+      /** 启动函数 */
+      function init() {
+        // 支持 URL 分类参数：exercise.html?cat=chest（首页部位卡跳转）
+        var catParam = WBUI.getQueryParam('cat');
+        if (catParam) {
+          var valid = WBService.CATEGORIES.some(function (c) { return c.id === catParam; });
+          if (valid) currentCategory = catParam;
+        }
+
+        renderFilterBar();
+        WBUI.renderSkeleton(cardGrid, 12);
+
+        WBService.fetchAll().then(function (exercises) {
+          totalCountEl.textContent = exercises.length;
+          refresh();
+          // 若带分类参数：跳转后平滑滚动到筛选区，提示当前筛选
+          if (currentCategory !== 'all') {
+            filterBar.scrollIntoView({ behavior: 'smooth', block: 'center' });
+          }
+        }).catch(function () {
+          WBUI.showError(cardGrid);
+        });
+
+        // 搜索输入（防抖 300ms，实时筛选）
+        searchInput.addEventListener('input', function () {
+          clearTimeout(searchTimer);
+          var value = searchInput.value;
+          searchTimer = setTimeout(function () {
+            currentKeyword = value;
+            currentPage = 1;
+            refresh();
+          }, 300);
+        });
+      }
+
+      // 页面加载完成启动
+      if (document.readyState === 'loading') {
+        document.addEventListener('DOMContentLoaded', init);
+      } else {
+        init();
+      }
+    })();
+  </script>
+</body>
+</html>

@@ -1,0 +1,372 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<!-- ==========================================================================
+  我AI健身 - AI 教练对话
+  文件作用：类现代 AI 聊天界面：顶部教练信息、中部消息区、底部输入栏。
+           阶段2 为本地规则引擎兜底（离线可用）；阶段7 接入后端 DeepSeek API
+  修改时间：2026-08-12
+  功能说明：
+    1. 对话：AI 健身教练角色，回答训练问题、按部位/器械推荐动作
+    2. 上下文：注入画像（目标/器械）、最近训练记录，推荐更贴合
+    3. 快捷问题：今天练什么 / 我只有哑铃 / 练胸没感觉 / 调整计划
+    4. 动作推荐以卡片形式展示，点击进详情
+  依赖：css/style.css、css/chat.css、js/theme.js、js/storage.js、js/data.js、
+        js/exerciseService.js、js/ui.js
+  ========================================================================== -->
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <meta name="description" content="AI 健身教练在线咨询 - 我AI健身。">
+  <title>AI 教练 - 我AI健身</title>
+  <link rel="stylesheet" href="css/style.css">
+  <link rel="stylesheet" href="css/chat.css">
+  <style>
+    /* 聊天页隐藏手机底部 Tab（输入栏是主操作，避免遮挡） */
+    @media (max-width: 768px) {
+      body { padding-bottom: 0; }
+      .bottom-tab { display: none !important; }
+    }
+  </style>
+</head>
+<body>
+
+  <!-- 导航占位（js/ui.js 注入） -->
+  <div id="site-nav"></div>
+
+  <main class="chat-shell">
+
+    <!-- 顶部教练信息 -->
+    <div class="chat-top">
+      <div class="chat-top-left">
+        <span class="chat-avatar">🤖</span>
+        <div>
+          <div class="chat-title">AI 健身教练</div>
+          <div class="chat-status" id="chatStatus">正在加载数据…</div>
+        </div>
+      </div>
+      <span class="chat-mode" id="chatMode">离线模式</span>
+    </div>
+
+    <!-- 消息区 -->
+    <div class="chat-messages" id="chatMessages"></div>
+
+    <!-- 快捷问题 -->
+    <div class="chat-suggest" id="chatSuggest">
+      <button data-q="今天练什么？">💡 今天练什么？</button>
+      <button data-q="我只有哑铃，怎么练胸？">🔧 我只有哑铃</button>
+      <button data-q="练胸没感觉怎么办？">🤔 练胸没感觉</button>
+      <button data-q="帮我调整训练计划">📋 调整计划</button>
+    </div>
+
+    <!-- 输入栏 -->
+    <div class="chat-input-bar">
+      <input id="chatInput" type="text" placeholder="问问你的 AI 教练…（如：今天练什么 / 练背动作推荐）" maxlength="200">
+      <button class="send-btn" id="sendBtn" title="发送">➤</button>
+    </div>
+
+  </main>
+
+  <!-- ═══════════ 脚本 ═══════════ -->
+  <script src="js/theme.js"></script>
+  <script src="js/storage.js"></script>
+  <script src="js/data.js"></script>
+  <script src="js/exerciseService.js"></script>
+  <script src="js/ui.js"></script>
+  <script src="js/api.js"></script>
+  <script>
+    /* ── AI 对话逻辑（阶段7：后端 DeepSeek 优先，本地规则引擎兜底）── */
+    (function () {
+      'use strict';
+
+      WBUI.renderNav('chat.html');
+      WBUI.renderFooter();
+
+      var messages = document.getElementById('chatMessages');
+      var input = document.getElementById('chatInput');
+      var sendBtn = document.getElementById('sendBtn');
+      var statusEl = document.getElementById('chatStatus');
+      var modeEl = document.getElementById('chatMode');
+
+      /** 部位关键词 → 分类 id */
+      var PART_KEYWORDS = [
+        { re: /胸|chest|bench|push/i, cat: 'chest', zh: '胸部' },
+        { re: /背|back|lat|row|pull/i, cat: 'back', zh: '背部' },
+        { re: /肩|shoulder|delt/i, cat: 'shoulders', zh: '肩部' },
+        { re: /腿|leg|squat|lunge/i, cat: 'legs', zh: '腿部' },
+        { re: /腹|腰|abs|core|腹肌/i, cat: 'abs', zh: '腹肌' },
+        { re: /臂|arm|二头|三头|biceps|triceps/i, cat: 'arms', zh: '手臂' }
+      ];
+
+      /** 器械关键词 → equipment 值 */
+      var EQUIP_KEYWORDS = [
+        { re: /哑铃|dumbbell/i, eq: 'dumbbell', zh: '哑铃' },
+        { re: /杠铃|barbell/i, eq: 'barbell', zh: '杠铃' },
+        { re: /徒手|自重|bodyweight|body weight/i, eq: 'body weight', zh: '徒手' },
+        { re: /弹力|阻力带|band/i, eq: 'band', zh: '弹力带' },
+        { re: /绳索|cable/i, eq: 'cable', zh: '绳索' }
+      ];
+
+      var exercisesCache = null;
+
+      /* ── 消息渲染 ─────────────────────────────── */
+
+      /** 追加一条消息
+       * @param {string} who - 'ai' | 'user'
+       * @param {string|HTMLElement} content - 文本或节点
+       */
+      function addMessage(who, content) {
+        var msg = document.createElement('div');
+        msg.className = 'chat-msg ' + who;
+        var avatar = who === 'ai' ? '🤖' : '🧑';
+        var bubble = document.createElement('div');
+        bubble.className = 'msg-bubble';
+        if (typeof content === 'string') {
+          bubble.textContent = content;
+        } else {
+          bubble.appendChild(content);
+        }
+        msg.innerHTML = '<span class="msg-avatar">' + avatar + '</span>';
+        msg.appendChild(bubble);
+        messages.appendChild(msg);
+        messages.scrollTop = messages.scrollHeight;
+        return msg;
+      }
+
+      /** 显示打字指示 */
+      function showTyping() {
+        var msg = document.createElement('div');
+        msg.className = 'chat-msg ai';
+        msg.id = 'typingMsg';
+        msg.innerHTML =
+          '<span class="msg-avatar">🤖</span>' +
+          '<div class="msg-bubble"><span class="typing-dots"><span></span><span></span><span></span></span></div>';
+        messages.appendChild(msg);
+        messages.scrollTop = messages.scrollHeight;
+      }
+
+      function removeTyping() {
+        var t = document.getElementById('typingMsg');
+        if (t) t.remove();
+      }
+
+      /** 生成动作推荐卡片（点击进详情） */
+      function replyCards(exList) {
+        var wrap = document.createElement('div');
+        wrap.className = 'reply-card';
+        exList.forEach(function (ex) {
+          var rec = WBData.getRecommendedSets(ex);
+          var partZh = WBData.bodyPartZh(ex.body_part);
+          var row = document.createElement('div');
+          row.className = 'reply-item';
+          row.innerHTML =
+            '<img src="' + ex.image + '" alt="' + ex.name + '" loading="lazy">' +
+            '<div style="flex:1;min-width:0;">' +
+              '<div class="reply-name">' + ex.name + '</div>' +
+              '<div class="reply-meta">' + partZh + ' · ' + WBData.equipmentZh(ex.equipment) + '</div>' +
+            '</div>' +
+            '<span class="reply-reps">' + rec.sets + ' × ' + rec.reps + '</span>';
+          row.addEventListener('click', function () {
+            window.location.href = 'detail.html?id=' + ex.id;
+          });
+          wrap.appendChild(row);
+        });
+        return wrap;
+      }
+
+      /* ── 本地规则回复 ─────────────────────────── */
+
+      /** 构造回复内容（文本 + 可选推荐卡） */
+      function buildReply(text) {
+        var profile = WBStore.getProfile();
+        var logs = WBStore.getLogs();
+
+        // 1) 匹配部位
+        var part = null;
+        for (var i = 0; i < PART_KEYWORDS.length; i++) {
+          if (PART_KEYWORDS[i].re.test(text)) { part = PART_KEYWORDS[i]; break; }
+        }
+        // 2) 匹配器械
+        var equip = null;
+        for (var j = 0; j < EQUIP_KEYWORDS.length; j++) {
+          if (EQUIP_KEYWORDS[j].re.test(text)) { equip = EQUIP_KEYWORDS[j]; break; }
+        }
+
+        // 「练什么 / 推荐 / 今天」 → 智能今日推荐
+        var wantToday = /今天练|练什么|推荐|怎么练|安排/.test(text);
+        if (wantToday && !part) {
+          var filters = { goal: profile ? profile.goal : null, profile: profile };
+          var pool = WBService.query(filters, exercisesCache);
+          var list = WBData.getRandomExercises(4, pool);
+          if (!list.length) list = WBData.getRandomExercises(4);
+          var greet = profile && profile.nickname ? profile.nickname + '，' : '';
+          var tag = profile && profile.goal
+            ? '结合你的目标（' + (WBService.GOAL_RULES[profile.goal] || {}).label + '）与训练记录'
+            : '你还没有训练档案，先去「制定计划」更精准';
+          return {
+            text: greet + '今天建议这样练：\n' + tag + '，为你挑选了 4 个动作：',
+            cards: list
+          };
+        }
+
+        // 部位（±器械）推荐
+        if (part) {
+          var filters2 = { category: part.cat };
+          if (equip) filters2.equipment = equip.eq;
+          if (profile && profile.goal) { filters2.goal = profile.goal; filters2.profile = profile; }
+          var pool2 = WBService.query(filters2, exercisesCache);
+          var list2 = WBData.getRandomExercises(3, pool2);
+          if (!list2.length) {
+            return {
+              text: '抱歉，按「' + part.zh + (equip ? ' + ' + equip.zh : '') + '」没有找到合适的动作。' +
+                '可以先看「' + part.zh + '」分类的全部动作：',
+              cards: []
+            };
+          }
+          var equipTxt = equip ? '配合 ' + equip.zh : '不限器械';
+          return {
+            text: part.zh + '训练推荐（' + equipTxt + '）：\n从动作库筛选出 3 个动作，点击可查看完整教学：',
+            cards: list2
+          };
+        }
+
+        // 器械单独提问（无部位）
+        if (equip) {
+          var list3 = WBService.getRandom(3, { equipment: equip.eq }, exercisesCache);
+          if (!list3.length) {
+            return { text: '抱歉，目前动作库中「' + equip.zh + '」相关的动作比较少，换个器械试试？', cards: [] };
+          }
+          return {
+            text: '这是「' + equip.zh + '」相关的 3 个动作：',
+            cards: list3
+          };
+        }
+
+        // 调整计划
+        if (/调整|修改|重新/.test(text)) {
+          return {
+            text: '调整计划功能即将上线（阶段 14）。\n你可以告诉我：\n· 最近比较忙，每次只能练 20 分钟\n· 想增加腿部训练\n我会记录你的诉求，下个版本支持自动重排计划。\n\n现在可以先去「计划」页手动换一批推荐动作。',
+            cards: []
+          };
+        }
+
+        // 兜底
+        var fallback = WBData.getRandomExercises(3);
+        return {
+          text: '我是你的 AI 健身教练 🤖\n可以这样问我：\n· 「今天练什么？」→ 智能今日推荐\n· 「怎么练胸/背/腿…」→ 部位训练推荐\n· 「我只有哑铃」→ 器械筛选\n· 「练胸没感觉」→ 训练技巧建议\n\n（当前为离线规则模式，联网 AI 对话即将上线）',
+          cards: fallback
+        };
+      }
+
+      /* ── AI 在线对话 ─────────────────────────── */
+
+      /** 对话历史（最近 6 条，供后端注入上下文） */
+      var history = [];
+      /** 是否探测到后端 AI（在线模式标记） */
+      var aiOnline = false;
+
+      /** 轻量 Markdown 渲染：转义 HTML 后处理 粗体/行内代码/换行/列表/标题 */
+      function renderMd(text) {
+        var esc = String(text)
+          .replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;')
+          .replace(/"/g, '&quot;');
+        esc = esc
+          .replace(/\*\*([^*]+)\*\*/g, '<strong>$1</strong>')
+          .replace(/`([^`]+)`/g, '<code>$1</code>');
+        // 列表项 → 带圆点前缀
+        var lines = esc.split('\n').map(function (line) {
+          return line.replace(/^\s*[-*]\s+/, '• ').replace(/^\s*(\d+)\.\s+/, '$1. ');
+        });
+        return lines.join('<br>');
+      }
+
+      /** 发送消息：AI 在线 → 调后端；失败/离线 → 本地规则兜底 */
+      function send(text) {
+        var q = (text || input.value).trim();
+        if (!q) return;
+        input.value = '';
+        addMessage('user', q);
+        showTyping();
+
+        var profile = WBStore.getProfile();
+        var logs = WBStore.getLogs();
+
+        var replyAi = function (data) {
+          removeTyping();
+          history.push({ role: 'user', content: q }, { role: 'assistant', content: data.reply });
+          if (history.length > 12) history = history.slice(-12);
+          addMessage('ai', renderMd(data.reply));
+          if (data.exercises && data.exercises.length) {
+            addMessage('ai', replyCards(data.exercises));
+          }
+        };
+        var fallback = function (err) {
+          removeTyping();
+          var reply = buildReply(q);
+          addMessage('ai', renderMd(reply.text));
+          if (reply.cards && reply.cards.length) addMessage('ai', replyCards(reply.cards));
+          if (err && !WBApi.isNotConfigured(err)) {
+            addMessage('ai', '（AI 服务暂不可用：' + (err.userMessage || err.message || '未知错误') +
+              '。以上为本地规则回复。）');
+          }
+        };
+
+        if (!aiOnline) {
+          // 离线模式：本地规则直接回复
+          setTimeout(function () { fallback(null); }, 300);
+          return;
+        }
+
+        WBApi.chat({
+          message: q,
+          profile: profile || {},
+          recentLogs: logs || [],
+          context: history.slice(-6)
+        }).then(replyAi).catch(fallback);
+      }
+
+      sendBtn.addEventListener('click', function () { send(); });
+      input.addEventListener('keydown', function (e) {
+        if (e.key === 'Enter') send();
+      });
+
+      // 快捷问题
+      document.getElementById('chatSuggest').querySelectorAll('button').forEach(function (btn) {
+        btn.addEventListener('click', function () {
+          send(btn.getAttribute('data-q'));
+        });
+      });
+
+      /* ── 启动 ─────────────────────────────── */
+      WBData.fetchExercises().then(function (data) {
+        exercisesCache = data;
+        var profile = WBStore.getProfile();
+
+        // 探测后端 AI 是否可用（决定在线/离线模式）
+        WBApi.health().then(function (h) {
+          if (h && h.ok && h.aiConfigured) {
+            aiOnline = true;
+            modeEl.textContent = 'AI 在线';
+            statusEl.textContent = profile
+              ? (profile.nickname || '朋友') + '，随时可以开始训练咨询'
+              : '数据已就绪，先去「制定计划」建档更懂你';
+          } else {
+            modeEl.textContent = '离线模式';
+            statusEl.textContent = '后端未连接，使用本地规则回复';
+          }
+        });
+
+        if (profile) statusEl.textContent = (profile.nickname || '朋友') + '，随时可以开始训练咨询';
+        // 欢迎消息
+        var greet = profile && profile.nickname ? '你好，' + profile.nickname + '！' : '你好！';
+        var goalTxt = profile && profile.goal
+          ? '你的目标：' + (WBService.GOAL_RULES[profile.goal] || {}).label + '，每周 ' + profile.daysPerWeek + ' 天。'
+          : '你还没有训练档案，回答会偏通用；建议先建立画像。';
+        addMessage('ai', greet + '我是你的 AI 健身教练 🤖\n' + goalTxt + '\n\n试试下面的快捷问题，或直接输入你的问题：');
+      }).catch(function () {
+        statusEl.textContent = '数据加载失败，请确认通过本地服务器访问';
+        addMessage('ai', '⚠️ 动作数据加载失败。请通过本地服务器或 GitHub Pages 访问本网站。');
+      });
+    })();
+  </script>
+</body>
+</html>

@@ -1,0 +1,228 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<!-- ==========================================================================
+  我AI健身 - 训练记录与数据统计
+  文件作用：展示用户训练日志与成长数据（累计次数/本周/连续天数/时长/最常部位）
+  修改时间：2026-08-12
+  功能说明：
+    1. 统计卡：累计训练、本周训练、连续天数、累计时长、最常部位
+    2. 训练日志列表（按日期倒序，可删除单条）
+    3. 空状态引导去训练
+  依赖：css/style.css、js/theme.js、js/storage.js、js/data.js、js/ui.js
+  ========================================================================== -->
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <meta name="description" content="我的训练记录与成长数据 - 我AI健身。">
+  <title>训练记录 - 我AI健身</title>
+  <link rel="stylesheet" href="css/style.css">
+</head>
+<body>
+
+  <!-- 导航占位（js/ui.js 注入） -->
+  <div id="site-nav"></div>
+
+  <main class="page-main">
+    <div class="container">
+
+      <div class="page-head fade-in-up">
+        <div class="page-kicker">History</div>
+        <h1>📊 我的训练记录</h1>
+        <p>每一次打卡，都是成长的证据。</p>
+      </div>
+
+      <!-- 统计卡片 -->
+      <div id="statsGrid" class="home-stats" style="display:grid;grid-template-columns:repeat(4,1fr);gap:16px;margin-bottom:40px;">
+        <!-- JS 渲染 -->
+      </div>
+
+      <!-- 日志列表 -->
+      <div style="display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:10px;margin-bottom:18px;">
+        <h2 class="section-title" style="font-size:22px;">📋 训练日志</h2>
+        <button class="btn btn-outline btn-sm" id="clearAllBtn">🗑️ 清空记录</button>
+      </div>
+      <div id="logList">
+        <!-- JS 渲染：日志列表 -->
+      </div>
+
+    </div>
+  </main>
+
+  <!-- 页脚占位（js/ui.js 注入） -->
+  <div id="site-footer"></div>
+
+  <!-- ═══════════ 脚本 ═══════════ -->
+  <script src="js/theme.js"></script>
+  <script src="js/storage.js"></script>
+  <script src="js/data.js"></script>
+  <script src="js/exerciseService.js"></script>
+  <script src="js/ui.js"></script>
+  <script>
+    /* ── 训练记录逻辑 ─────────────────────────────── */
+    (function () {
+      'use strict';
+
+      WBUI.renderNav('history.html');
+      WBUI.renderFooter();
+
+      var statusZh = { done: '已完成', skipped: '跳过', partial: '部分完成' };
+
+      /** 单张统计卡 */
+      function statCard(num, label, unit) {
+        return (
+          '<div class="progress-card" style="background:var(--bg-surface);border:1px solid var(--border-light);border-radius:var(--radius-lg);padding:22px 20px;text-align:center;box-shadow:var(--shadow-sm);">' +
+            '<div class="progress-num" style="font-size:30px;font-weight:800;color:var(--primary);line-height:1.1;">' + num + '<small style="font-size:13px;color:var(--text-tertiary);margin-left:3px;">' + unit + '</small></div>' +
+            '<div class="progress-label" style="font-size:13px;color:var(--text-secondary);margin-top:6px;">' + label + '</div>' +
+          '</div>'
+        );
+      }
+
+      /** 连续训练天数 */
+      function calcStreak(logs) {
+        var days = {};
+        logs.forEach(function (l) {
+          if (l.date) days[String(l.date).slice(0, 10)] = true;
+        });
+        function iso(d) {
+          return d.getFullYear() + '-' +
+            String(d.getMonth() + 1).padStart(2, '0') + '-' +
+            String(d.getDate()).padStart(2, '0');
+        }
+        var cur = new Date();
+        if (!days[iso(cur)]) cur.setDate(cur.getDate() - 1);
+        var streak = 0;
+        while (days[iso(cur)]) { streak++; cur.setDate(cur.getDate() - 1); }
+        return streak;
+      }
+
+      /** 日期 → {day, mon} 展示 */
+      function dateParts(dateStr) {
+        var d = dateStr ? new Date(dateStr) : new Date();
+        return {
+          day: d.getDate(),
+          mon: (d.getMonth() + 1) + '月'
+        };
+      }
+
+      /** 渲染统计 */
+      function renderStats(logs) {
+        var grid = document.getElementById('statsGrid');
+        if (!logs.length) {
+          grid.innerHTML = statCard(0, '累计训练', '次') + statCard(0, '本周训练', '次') +
+            statCard(0, '连续训练', '天') + statCard('0', '累计时长', '小时');
+          return;
+        }
+        var now = new Date();
+        var weekStart = new Date(now.getFullYear(), now.getMonth(), now.getDate() - ((now.getDay() + 6) % 7));
+        var weekCount = logs.filter(function (l) {
+          return l.date && new Date(l.date).getTime() >= weekStart.getTime();
+        }).length;
+        var streak = calcStreak(logs);
+        var totalMin = logs.reduce(function (s, l) { return s + (l.duration || 0); }, 0);
+
+        grid.innerHTML =
+          statCard(logs.length, '累计训练', '次') +
+          statCard(weekCount, '本周训练', '次') +
+          statCard(streak, '连续训练', '天') +
+          statCard((totalMin / 60).toFixed(1), '累计时长', '小时');
+
+        // 最常部位
+        var partCount = {};
+        logs.forEach(function (l) {
+          (l.exercises || []).forEach(function (e) {
+            if (e.body_part) partCount[e.body_part] = (partCount[e.body_part] || 0) + 1;
+          });
+        });
+        var topPart = null, topN = 0;
+        Object.keys(partCount).forEach(function (k) {
+          if (partCount[k] > topN) { topN = partCount[k]; topPart = k; }
+        });
+        if (topPart) {
+          grid.innerHTML += statCard('🏆', '最常训练', '');
+          var last = grid.lastElementChild;
+          last.querySelector('.progress-num').textContent = WBData.bodyPartZh(topPart);
+          last.querySelector('.progress-num small').textContent = topN + ' 次';
+        }
+      }
+
+      /** 渲染日志列表 */
+      function renderLogs(logs) {
+        var container = document.getElementById('logList');
+        if (!logs.length) {
+          container.innerHTML =
+            '<div class="empty-cta" style="text-align:center;padding:44px 24px;background:var(--bg-surface);border:1.5px dashed var(--border);border-radius:var(--radius-lg);">' +
+              '<span style="font-size:38px;display:block;margin-bottom:10px;">🏋️</span>' +
+              '<p style="font-size:17px;font-weight:700;margin-bottom:6px;">还没有训练记录</p>' +
+              '<p style="font-size:13.5px;color:var(--text-secondary);margin-bottom:18px;">完成一次训练并打卡，这里会记录你的每次努力</p>' +
+              '<a href="plan.html" class="btn btn-primary">去训练</a>' +
+            '</div>';
+          return;
+        }
+        container.innerHTML = logs.map(function (l) {
+          var dp = dateParts(l.date);
+          var exs = l.exercises || [];
+          var exCount = exs.length;
+          var duration = l.duration ? Math.round(l.duration) + ' 分钟' : '';
+          var status = statusZh[l.status] || statusZh.done;
+          var statusCls = l.status === 'skipped' ? 'skipped' : 'done';
+          // 动作明细（最多展示 4 个，超出显示「等 N 个」）
+          var exList = '';
+          if (exCount) {
+            var shown = exs.slice(0, 4).map(function (e) {
+              var sets = e.sets || 3, reps = e.reps || 12;
+              var nm = (e.name || '动作');
+              var meta = e.body_part ? ' · ' + WBData.bodyPartZh(e.body_part) : '';
+              return '<span class="log-ex-chip" title="' + nm + ' ' + sets + '×' + reps + '">' +
+                nm + meta + '</span>';
+            }).join('');
+            var more = exCount > 4 ? '<span class="log-ex-chip log-ex-more">等 ' + exCount + ' 个</span>' : '';
+            exList = '<div class="log-ex-list">' + shown + more + '</div>';
+          }
+          return (
+            '<div class="log-item">' +
+              '<div class="log-date">' +
+                '<div class="log-day">' + dp.day + '</div>' +
+                '<div class="log-mon">' + dp.mon + '</div>' +
+              '</div>' +
+              '<div class="log-body">' +
+                '<div class="log-name">' + (l.name || '训练日') + '</div>' +
+                '<div class="log-meta">' + exCount + ' 个动作' + (duration ? ' · ' + duration : '') + '</div>' +
+                exList +
+              '</div>' +
+              '<span class="log-status ' + statusCls + '">' + status + '</span>' +
+              '<button class="log-del" data-id="' + l.id + '" title="删除这条记录" style="flex-shrink:0;color:var(--text-tertiary);font-size:16px;padding:6px 8px;border-radius:var(--radius-sm);transition:color .2s;">✕</button>' +
+            '</div>'
+          );
+        }).join('');
+
+        // 删除单条
+        container.querySelectorAll('.log-del').forEach(function (btn) {
+          btn.addEventListener('click', function () {
+            if (!confirm('确定删除这条训练记录吗？')) return;
+            WBStore.removeLog(btn.getAttribute('data-id'));
+            refresh();
+          });
+        });
+      }
+
+      /** 全量刷新 */
+      function refresh() {
+        var logs = WBStore.getLogs();
+        renderStats(logs);
+        renderLogs(logs);
+      }
+
+      // 清空
+      document.getElementById('clearAllBtn').addEventListener('click', function () {
+        if (!WBStore.getLogs().length) return;
+        if (!confirm('确定清空全部训练记录吗？此操作不可恢复。')) return;
+        var logs = WBStore.getLogs();
+        logs.forEach(function (l) { WBStore.removeLog(l.id); });
+        refresh();
+      });
+
+      refresh();
+    })();
+  </script>
+</body>
+</html>

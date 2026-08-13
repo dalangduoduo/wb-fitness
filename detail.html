@@ -1,0 +1,297 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<!-- ==========================================================================
+  我AI健身 - 动作详情页
+  文件作用：展示单个动作的完整信息（图片/GIF、部位、器械、教学、技巧、组次）
+  修改时间：2026-08-12
+  功能说明：
+    1. 通过 URL 参数 ?id=0001 定位动作
+    2. 媒体区：静态图 / GIF 动画切换
+    3. 信息区：部位、目标肌群、器械、辅助肌群
+    4. 教学区：中文分步教学（instruction_steps.zh）
+    5. 技巧与注意事项（基于教学要点提炼）
+    6. 推荐组数与次数（按部位经验规则生成）
+    7. 收藏按钮 + 记录最近浏览（localStorage）
+    8. 相关动作推荐（同部位随机 4 个）
+  依赖：css/style.css、js/theme.js、js/storage.js、js/data.js、js/ui.js
+  ========================================================================== -->
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <meta name="description" content="健身动作详情与教学。">
+  <title>动作详情 - 我AI健身</title>
+  <link rel="stylesheet" href="css/style.css">
+</head>
+<body>
+
+  <!-- 导航占位（js/ui.js 注入） -->
+  <div id="site-nav"></div>
+
+  <main class="page-main">
+    <div class="container" id="detailContainer">
+      <!-- JS 渲染：加载提示 → 详情内容 -->
+      <div class="state-hint">
+        <span class="state-icon">⏳</span>
+        <p>加载中…</p>
+      </div>
+    </div>
+  </main>
+
+  <!-- 页脚占位（js/ui.js 注入） -->
+  <div id="site-footer"></div>
+
+  <!-- ═══════════ 脚本 ═══════════ -->
+  <script src="js/theme.js"></script>
+  <script src="js/storage.js"></script>
+  <script src="js/data.js"></script>
+  <script src="js/ui.js"></script>
+  <script>
+    /* ── 详情页逻辑 ─────────────────────────── */
+    (function () {
+      'use strict';
+
+      // 注入导航与页脚
+      WBUI.renderNav('');
+      WBUI.renderFooter();
+
+      var container = document.getElementById('detailContainer');
+
+      /** 安全转义 HTML（防名称含特殊字符） */
+      function esc(str) {
+        return String(str).replace(/[&<>"']/g, function (c) {
+          return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c];
+        });
+      }
+
+      /**
+       * 渲染详情页内容
+       * @param {Object} ex - 动作对象
+       */
+      function renderDetail(ex) {
+        var id = esc(ex.id);
+        var name = esc(ex.name);
+        var partZh = WBData.bodyPartZh(ex.body_part);
+        var equipZh = WBData.equipmentZh(ex.equipment);
+        var targetZh = WBData.targetZh(ex.target);
+        var muscleZh = WBData.targetZh(ex.muscle_group);
+
+        var isFav = WBStore.isFavorite(ex.id);
+
+        // 中文分步教学（回退到英文）
+        var steps = (ex.instruction_steps && ex.instruction_steps.zh) ||
+                    (ex.instruction_steps && ex.instruction_steps.en) || [];
+        var stepsHtml = steps.length
+          ? '<ol class="steps-list">' + steps.map(function (s) {
+              return '<li>' + esc(s) + '</li>';
+            }).join('') + '</ol>'
+          : '<p class="text-secondary">暂无分步教学数据</p>';
+
+        // 完整中文介绍（回退英文）
+        var intro = (ex.instructions && ex.instructions.zh) ||
+                    (ex.instructions && ex.instructions.en) || '';
+
+        // 辅助肌群
+        var secondary = (ex.secondary_muscles || [])
+          .map(function (m) { return WBData.targetZh(m); })
+          .join('、') || '—';
+
+        // 推荐组次
+        var rec = WBData.getRecommendedSets(ex);
+
+        // 技巧（基于教学要点提炼的通用提示）
+        var tips = [
+          '开始前充分热身，尤其是目标肌群与关节',
+          '全程保持核心收紧，避免借力或晃动身体',
+          '动作幅度完整，在顶点感受目标肌肉收缩',
+          '离心（下放）阶段放慢速度，约 2-3 秒',
+          '重量选择：能标准完成规定次数的最大重量',
+          '如有疼痛或不适，立即停止并调整动作'
+        ];
+        var tipsHtml = tips.map(function (t) {
+          return '<li>' + esc(t) + '</li>';
+        }).join('');
+
+        // 同部位相关动作（随机 4 个，排除当前）
+        var related = WBData.getRandomExercises(4,
+          WBData.filterByCategory(ex.body_part).filter(function (e) {
+            return e.id !== ex.id;
+          })
+        );
+
+        var html = '';
+
+        // ── 面包屑 ──
+        html += '<nav class="breadcrumb"><a href="index.html">首页</a> › ' +
+                '<a href="exercise.html">动作大全</a> › <span>' + name + '</span></nav>';
+
+        // ── 主体布局 ──
+        html += '<div class="detail-layout">';
+
+        /* 左侧：媒体区 */
+        html +=
+          '<div class="detail-media">' +
+            '<img id="mediaImg" src="' + esc(ex.image) + '" alt="' + name + '" ' +
+                 'data-gif="' + esc(ex.gif_url) + '" data-img="' + esc(ex.image) + '">' +
+            '<div class="media-tabs">' +
+              '<button class="media-tab active" id="tabImg">静态图</button>' +
+              '<button class="media-tab" id="tabGif">动画演示</button>' +
+            '</div>' +
+          '</div>';
+
+        /* 右侧：信息区 */
+        html += '<div>';
+
+        // 标题 + 收藏
+        html +=
+          '<div class="detail-header">' +
+            '<div>' +
+              '<h1 class="detail-title">' + name + '</h1>' +
+              '<div class="detail-subtitle">编号 ' + id +
+                ' · ' + esc(ex.attribution || '') + '</div>' +
+            '</div>' +
+            '<button class="detail-fav-btn' + (isFav ? ' faved' : '') + '" id="favBtn">' +
+              (isFav ? '❤️ 已收藏' : '🤍 收藏') +
+            '</button>' +
+          '</div>';
+
+        // 信息标签网格
+        html +=
+          '<div class="info-grid">' +
+            '<div class="info-item"><div class="info-label">训练部位</div>' +
+              '<div class="info-value">' + partZh + '</div></div>' +
+            '<div class="info-item"><div class="info-label">目标肌群</div>' +
+              '<div class="info-value">' + targetZh + '</div></div>' +
+            '<div class="info-item"><div class="info-label">使用器械</div>' +
+              '<div class="info-value">' + equipZh + '</div></div>' +
+            '<div class="info-item"><div class="info-label">主要协同肌群</div>' +
+              '<div class="info-value">' + muscleZh + '</div></div>' +
+          '</div>';
+
+        // 动作介绍
+        html +=
+          '<section class="detail-section">' +
+            '<h3>动作介绍</h3>' +
+            '<p class="text-secondary">' + esc(intro) + '</p>' +
+          '</section>';
+
+        // 分步教学
+        html +=
+          '<section class="detail-section">' +
+            '<h3>训练步骤</h3>' +
+            stepsHtml +
+          '</section>';
+
+        // 训练技巧 + 注意事项
+        html +=
+          '<section class="detail-section">' +
+            '<h3>训练技巧</h3>' +
+            '<ul class="tip-list">' + tipsHtml + '</ul>' +
+          '</section>';
+
+        // 推荐组次
+        html +=
+          '<section class="detail-section">' +
+            '<h3>推荐组数与次数</h3>' +
+            '<div class="rep-card">' +
+              '<div class="rep-item"><div class="rep-num">' + rec.sets + ' 组</div>' +
+                '<div class="rep-label">建议组数</div></div>' +
+              '<div class="rep-item"><div class="rep-num">' + rec.reps + '</div>' +
+                '<div class="rep-label">建议次数</div></div>' +
+              '<div class="rep-item"><div class="rep-num">' + rec.rest + '</div>' +
+                '<div class="rep-label">组间休息</div></div>' +
+            '</div>' +
+            '<p class="text-secondary" style="font-size:13px;margin-top:12px;">' +
+              '⚠️ 提示：初学者从低组数开始，重量以能保持标准动作优先。' +
+            '</p>' +
+          '</section>';
+
+        // 辅助肌群说明
+        html +=
+          '<section class="detail-section">' +
+            '<h3>参与的肌肉</h3>' +
+            '<p class="text-secondary">目标肌群：<strong>' + targetZh + '</strong>　·　' +
+            '主要协同：<strong>' + muscleZh + '</strong>　·　' +
+            '次要参与：<strong>' + secondary + '</strong></p>' +
+          '</section>';
+
+        html += '</div></div>'; // 关闭 detail-layout
+
+        // ── 相关动作 ──
+        if (related.length) {
+          html += '<h2 class="related-title">相关动作推荐</h2>';
+          html += '<div class="card-grid" id="relatedGrid"></div>';
+        }
+
+        container.innerHTML = html;
+
+        // ── 媒体切换：静态图 / GIF ──
+        var mediaImg = document.getElementById('mediaImg');
+        var tabImg = document.getElementById('tabImg');
+        var tabGif = document.getElementById('tabGif');
+        var gifUrl = mediaImg.getAttribute('data-gif');
+        var imgUrl = mediaImg.getAttribute('data-img');
+
+        function setTab(activeTab) {
+          var isGif = activeTab === 'gif';
+          mediaImg.src = isGif ? gifUrl : imgUrl;
+          tabGif.classList.toggle('active', isGif);
+          tabImg.classList.toggle('active', !isGif);
+        }
+        tabImg.addEventListener('click', function () { setTab('img'); });
+        tabGif.addEventListener('click', function () { setTab('gif'); });
+
+        // ── 收藏按钮 ──
+        var favBtn = document.getElementById('favBtn');
+        favBtn.addEventListener('click', function () {
+          var added = WBStore.toggleFavorite(ex.id);
+          favBtn.classList.toggle('faved', added);
+          favBtn.textContent = added ? '❤️ 已收藏' : '🤍 收藏';
+        });
+
+        // ── 相关动作卡片 ──
+        var relatedGrid = document.getElementById('relatedGrid');
+        if (relatedGrid) {
+          WBUI.renderCards(relatedGrid, related);
+        }
+
+        // ── 记录最近浏览 ──
+        WBStore.addRecentView(ex.id);
+      }
+
+      /** 启动函数 */
+      function init() {
+        var id = WBUI.getQueryParam('id');
+
+        if (!id) {
+          container.innerHTML =
+            '<div class="state-hint"><span class="state-icon">❓</span>' +
+            '<p>缺少动作编号参数。请从动作大全选择动作。</p>' +
+            '<a href="exercise.html" class="btn btn-primary" style="margin-top:16px;">去动作大全</a></div>';
+          return;
+        }
+
+        WBData.fetchExercises().then(function () {
+          var ex = WBData.getExerciseById(id);
+          if (!ex) {
+            container.innerHTML =
+              '<div class="state-hint"><span class="state-icon">🤔</span>' +
+              '<p>未找到编号为 ' + id + ' 的动作。</p>' +
+              '<a href="exercise.html" class="btn btn-primary" style="margin-top:16px;">去动作大全</a></div>';
+            return;
+          }
+          renderDetail(ex);
+        }).catch(function () {
+          WBUI.showError(container);
+        });
+      }
+
+      // 页面加载完成启动
+      if (document.readyState === 'loading') {
+        document.addEventListener('DOMContentLoaded', init);
+      } else {
+        init();
+      }
+    })();
+  </script>
+</body>
+</html>

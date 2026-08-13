@@ -1,0 +1,281 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<!-- ==========================================================================
+  我AI健身 - AI 教练：建立用户画像
+  文件作用：首次使用问答式建档，保存到本地存储 wb_profile，
+           生成个性化训练计划的前提（阶段6 接入 AI 生成计划）
+  修改时间：2026-08-12
+  功能说明：
+    1. 采集：昵称/性别/年龄/身高/体重/目标/经验/每周次数/单次时长/场地/器械/限制
+    2. 已有画像自动预填，可修改后重新保存
+    3. 保存到 WBStore.saveProfile（localStorage）
+    4. 保存成功 → 跳转 plan.html 查看计划
+  依赖：css/style.css、js/theme.js、js/storage.js、js/data.js、js/ui.js
+  ========================================================================== -->
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <meta name="description" content="告诉我你的目标、时间和器械，为你制定专属训练计划 - 我AI健身。">
+  <title>AI 教练 - 我AI健身</title>
+  <link rel="stylesheet" href="css/style.css">
+</head>
+<body>
+
+  <!-- 导航占位（js/ui.js 注入） -->
+  <div id="site-nav"></div>
+
+  <main class="page-main">
+    <div class="container">
+
+      <div class="page-head fade-in-up">
+        <div class="page-kicker">Coach</div>
+        <h1>🧑‍🏫 建立你的训练画像</h1>
+        <p>告诉我你的目标、时间和可用器械，AI 教练会为你制定专属训练计划。整个过程约 1 分钟，数据仅保存在你的浏览器。</p>
+      </div>
+
+      <div class="form-card fade-in-up" style="max-width:720px;margin:0 auto;">
+        <div class="form-grid">
+
+          <div class="form-field">
+            <label class="form-label" for="fNickname">怎么称呼你<span class="req">*</span></label>
+            <input class="form-control" id="fNickname" type="text" placeholder="例如：小健" maxlength="20">
+          </div>
+
+          <div class="form-field">
+            <label class="form-label">性别</label>
+            <div class="option-group" id="genderGroup">
+              <label class="option-chip"><input type="radio" name="gender" value="male"><span class="option-label">♂ 男</span></label>
+              <label class="option-chip"><input type="radio" name="gender" value="female"><span class="option-label">♀ 女</span></label>
+              <label class="option-chip"><input type="radio" name="gender" value="other"><span class="option-label">其他</span></label>
+            </div>
+          </div>
+
+          <div class="form-field">
+            <label class="form-label" for="fAge">年龄</label>
+            <input class="form-control" id="fAge" type="number" min="10" max="90" placeholder="如 25">
+          </div>
+
+          <div class="form-field">
+            <label class="form-label" for="fHeight">身高（cm）</label>
+            <input class="form-control" id="fHeight" type="number" min="120" max="230" placeholder="如 175">
+          </div>
+
+          <div class="form-field">
+            <label class="form-label" for="fWeight">体重（kg）</label>
+            <input class="form-control" id="fWeight" type="number" min="30" max="200" placeholder="如 70">
+          </div>
+
+          <div class="form-field">
+            <label class="form-label" for="fGoal">训练目标<span class="req">*</span></label>
+            <select class="form-control" id="fGoal">
+              <option value="">请选择目标</option>
+              <option value="muscle">增肌（增加肌肉量）</option>
+              <option value="fat_loss">减脂（降低体脂）</option>
+              <option value="shaping">塑形（线条与体态）</option>
+              <option value="endurance">体能（心肺与耐力）</option>
+              <option value="health">保持健康（综合）</option>
+            </select>
+          </div>
+
+          <div class="form-field">
+            <label class="form-label" for="fExperience">训练经验</label>
+            <select class="form-control" id="fExperience">
+              <option value="beginner">新手（< 3 个月）</option>
+              <option value="intermediate">初级（3 个月 - 1 年）</option>
+              <option value="advanced">中级（1 - 3 年）</option>
+              <option value="expert">高级（3 年以上）</option>
+            </select>
+          </div>
+
+          <div class="form-field">
+            <label class="form-label" for="fDays">每周可练天数</label>
+            <select class="form-control" id="fDays">
+              <option value="1">1 天</option>
+              <option value="2">2 天</option>
+              <option value="3" selected>3 天</option>
+              <option value="4">4 天</option>
+              <option value="5">5 天</option>
+              <option value="6">6 天</option>
+              <option value="7">7 天</option>
+            </select>
+          </div>
+
+          <div class="form-field">
+            <label class="form-label" for="fMinutes">每次训练时长</label>
+            <select class="form-control" id="fMinutes">
+              <option value="15">15 分钟</option>
+              <option value="30">30 分钟</option>
+              <option value="45" selected>45 分钟</option>
+              <option value="60">60 分钟</option>
+              <option value="90">90 分钟</option>
+            </select>
+          </div>
+
+          <div class="form-field">
+            <label class="form-label" for="fPlace">训练场地</label>
+            <select class="form-control" id="fPlace">
+              <option value="home" selected>家里</option>
+              <option value="gym">健身房</option>
+              <option value="outdoor">户外</option>
+            </select>
+          </div>
+
+          <div class="form-field">
+            <label class="form-label">可用器械（可多选）</label>
+            <div class="option-group" id="equipGroup">
+              <label class="option-chip"><input type="checkbox" name="equipment" value="body weight"><span class="option-label">徒手</span></label>
+              <label class="option-chip"><input type="checkbox" name="equipment" value="dumbbell"><span class="option-label">哑铃</span></label>
+              <label class="option-chip"><input type="checkbox" name="equipment" value="barbell"><span class="option-label">杠铃</span></label>
+              <label class="option-chip"><input type="checkbox" name="equipment" value="band"><span class="option-label">弹力带</span></label>
+              <label class="option-chip"><input type="checkbox" name="equipment" value="cable"><span class="option-label">器械/绳索</span></label>
+            </div>
+          </div>
+
+          <div class="form-field full">
+            <label class="form-label" for="fLimits">身体状况 / 训练限制（可选）</label>
+            <textarea class="form-control" id="fLimits" placeholder="例如：膝盖有旧伤、腰椎不适、有高血压史…"></textarea>
+          </div>
+
+        </div>
+
+        <div style="display:flex;gap:12px;justify-content:center;margin-top:28px;flex-wrap:wrap;">
+          <button class="btn btn-primary btn-lg" id="saveProfileBtn">保存并生成训练计划 →</button>
+        </div>
+        <p class="form-tip" id="formTip" style="text-align:center;font-size:12.5px;color:var(--text-tertiary);margin-top:12px;">
+          数据仅保存在本机浏览器（localStorage），不会上传
+        </p>
+      </div>
+
+    </div>
+  </main>
+
+  <!-- 页脚占位（js/ui.js 注入） -->
+  <div id="site-footer"></div>
+
+  <!-- ═══════════ 脚本 ═══════════ -->
+  <script src="js/theme.js"></script>
+  <script src="js/storage.js"></script>
+  <script src="js/data.js"></script>
+  <script src="js/exerciseService.js"></script>
+  <script src="js/ui.js"></script>
+  <script src="js/api.js"></script>
+  <script>
+    /* ── 画像问卷逻辑 ─────────────────────────────── */
+    (function () {
+      'use strict';
+
+      WBUI.renderNav('coach.html');
+      WBUI.renderFooter();
+
+      /** 表单控件 id → 画像字段 */
+      var FIELDS = {
+        nickname: 'fNickname',
+        age: 'fAge',
+        height: 'fHeight',
+        weight: 'fWeight',
+        goal: 'fGoal',
+        experience: 'fExperience',
+        daysPerWeek: 'fDays',
+        minutesPerSession: 'fMinutes',
+        place: 'fPlace',
+        limitations: 'fLimits'
+      };
+
+      /** 读取选中的 radio / checkbox 值 */
+      function checkedValues(name) {
+        var nodes = document.querySelectorAll('input[name="' + name + '"]:checked');
+        return Array.prototype.map.call(nodes, function (n) { return n.value; });
+      }
+
+      /** 已有画像 → 预填表单 */
+      function prefill(profile) {
+        if (!profile) return;
+        if (profile.nickname) document.getElementById(FIELDS.nickname).value = profile.nickname;
+        if (profile.age) document.getElementById(FIELDS.age).value = profile.age;
+        if (profile.height) document.getElementById(FIELDS.height).value = profile.height;
+        if (profile.weight) document.getElementById(FIELDS.weight).value = profile.weight;
+        if (profile.goal) document.getElementById(FIELDS.goal).value = profile.goal;
+        if (profile.experience) document.getElementById(FIELDS.experience).value = profile.experience;
+        if (profile.daysPerWeek) document.getElementById(FIELDS.daysPerWeek).value = String(profile.daysPerWeek);
+        if (profile.minutesPerSession) document.getElementById(FIELDS.minutesPerSession).value = String(profile.minutesPerSession);
+        if (profile.place) document.getElementById(FIELDS.place).value = profile.place;
+        if (profile.limitations) document.getElementById(FIELDS.limitations).value = profile.limitations;
+        if (profile.gender) {
+          var g = document.querySelector('input[name="gender"][value="' + profile.gender + '"]');
+          if (g) g.checked = true;
+        }
+        (profile.equipment || []).forEach(function (eq) {
+          var el = document.querySelector('input[name="equipment"][value="' + eq + '"]');
+          if (el) el.checked = true;
+        });
+      }
+
+      /** 收集表单 → 画像对象（返回 null 表示校验失败） */
+      function collect() {
+        var nickname = document.getElementById(FIELDS.nickname).value.trim();
+        var goal = document.getElementById(FIELDS.goal).value;
+        if (!nickname) { alert('请填写昵称'); return null; }
+        if (!goal) { alert('请选择训练目标'); return null; }
+
+        return {
+          nickname: nickname,
+          gender: checkedValues('gender')[0] || '',
+          age: parseInt(document.getElementById(FIELDS.age).value, 10) || null,
+          height: parseInt(document.getElementById(FIELDS.height).value, 10) || null,
+          weight: parseInt(document.getElementById(FIELDS.weight).value, 10) || null,
+          goal: goal,
+          experience: document.getElementById(FIELDS.experience).value,
+          daysPerWeek: parseInt(document.getElementById(FIELDS.daysPerWeek).value, 10),
+          minutesPerSession: parseInt(document.getElementById(FIELDS.minutesPerSession).value, 10),
+          place: document.getElementById(FIELDS.place).value,
+          equipment: checkedValues('equipment'),
+          limitations: document.getElementById(FIELDS.limitations).value.trim() || '',
+          updated_at: new Date().toISOString()
+        };
+      }
+
+      /** 保存按钮：保存画像 → 调 AI 生成计划 → 跳转 plan.html */
+      var saveBtn = document.getElementById('saveProfileBtn');
+      var tip = document.getElementById('formTip');
+      var originalText = saveBtn.textContent;
+
+      saveBtn.addEventListener('click', function () {
+        var profile = collect();
+        if (!profile) return;
+
+        // 1) 立即保存画像（本地）
+        WBStore.saveProfile(profile);
+        tip.textContent = '✅ 画像已保存，' + profile.nickname + '！AI 教练正在为你制定训练计划…';
+        tip.style.color = 'var(--primary)';
+        saveBtn.disabled = true;
+        saveBtn.textContent = '⏳ 生成中…（约 10-30 秒）';
+
+        // 2) 调后端 AI 生成计划（成功 → 存 wb_plan；失败 → 保留画像，跳转后由 plan.html 引导重试）
+        var gotoPlan = function () {
+          window.location.href = 'plan.html';
+        };
+        WBApi.generatePlan(profile).then(function (data) {
+          if (data && data.plan) {
+            var plan = data.plan;
+            plan.generated_at = new Date().toISOString();
+            plan.profile = profile;
+            WBStore.savePlan(plan);
+            tip.textContent = '✅ 专属计划已生成，正在打开…';
+          }
+          setTimeout(gotoPlan, 600);
+        }).catch(function (err) {
+          tip.textContent = '⚠️ ' + (err.userMessage || '计划生成失败') + ' 已保存画像，可稍后在计划页重试。';
+          tip.style.color = 'var(--danger, #e5484d)';
+          saveBtn.disabled = false;
+          saveBtn.textContent = originalText;
+          // 保留画像并跳转（plan.html 会显示引导，可再次生成）
+          setTimeout(gotoPlan, 1800);
+        });
+      });
+
+      // 预填
+      prefill(WBStore.getProfile());
+    })();
+  </script>
+</body>
+</html>

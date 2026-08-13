@@ -1,0 +1,642 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<!-- ==========================================================================
+  我AI健身 - 首页（AI 健身教练版）
+  文件作用：网站入口页：AI 教练 Hero、今日训练、我的训练计划、
+           部位快捷入口、热门动作、训练数据
+  修改时间：2026-08-12
+  功能说明：
+    1. 顶部导航 + 底部页脚 + 手机底部 Tab（由 js/ui.js 注入）
+    2. AI 教练 Hero：渐变标题、毛玻璃统计卡、双 CTA（制定计划 / 进入 AI 教练）
+    3. 今日训练：结合画像与训练记录规则推荐（未建档时随机）
+    4. 我的训练计划：读取本地计划，未生成时引导去 coach.html
+    5. 六大部位快捷入口（彩色渐变卡片 + 动作数量）
+    6. 热门动作卡片（12 个精选，点击进详情，可收藏）
+    7. 训练数据：累计次数 / 本周次数 / 连续天数 / 累计时长 / 最常部位
+    8. 滚动显现动画（IntersectionObserver）+ 回到顶部按钮
+    9. 深色模式切换（js/theme.js）
+  依赖：css/style.css、css/home.css、js/theme.js、js/storage.js、js/data.js、
+        js/exerciseService.js、js/ui.js
+  ========================================================================== -->
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <meta name="description" content="我AI健身 - 你的私人 AI 健身教练。根据目标、时间和器械制定训练计划，科学训练变得更简单。">
+  <title>我AI健身 - 你的私人 AI 健身教练</title>
+  <link rel="stylesheet" href="css/style.css">
+  <link rel="stylesheet" href="css/home.css">
+</head>
+<body>
+
+  <!-- 导航占位（js/ui.js 注入） -->
+  <div id="site-nav"></div>
+
+  <main class="page-main">
+
+    <!-- ═══════════ Hero 沉浸式横幅（全宽）═══════════ -->
+    <section class="hero-banner">
+      <div class="hero-bg" aria-hidden="true">
+        <span class="hero-blob b1"></span>
+        <span class="hero-blob b2"></span>
+        <span class="hero-blob b3"></span>
+        <span class="hero-grid"></span>
+      </div>
+      <div class="container hero-inner">
+        <span class="hero-badge"><span class="dot"></span> AI 健身教练 · 你的私人训练伙伴</span>
+        <h1 class="hero-title">你的私人<br><span class="grad">AI 健身教练</span></h1>
+        <p class="hero-desc">根据你的目标、时间和器械，制定属于你的训练计划。从 1324 个科学动作中，为你匹配最合适的训练方案。</p>
+        <div class="hero-actions">
+          <a href="coach.html" class="btn btn-primary btn-lg">开始制定计划 <span class="btn-arrow">→</span></a>
+          <a href="chat.html" class="btn btn-glass btn-lg">🤖 进入 AI 教练</a>
+        </div>
+        <div class="hero-stats" id="heroStats">
+          <div class="stat-card">
+            <div class="stat-num" data-count="0">0</div>
+            <div class="stat-label">收录动作</div>
+          </div>
+          <div class="stat-card">
+            <div class="stat-num" data-count="0">0</div>
+            <div class="stat-label">覆盖肌群</div>
+          </div>
+          <div class="stat-card">
+            <div class="stat-num" data-count="0">0</div>
+            <div class="stat-label">器械类型</div>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <div class="container">
+
+      <!-- ═══════════ 今日训练 ═══════════ -->
+      <section class="home-section">
+        <div class="section-head">
+          <div>
+            <div class="head-kicker">Today</div>
+            <h2>今日训练</h2>
+          </div>
+          <a href="plan.html" class="head-link">查看完整计划 →</a>
+        </div>
+        <div id="todayPlan" class="reveal">
+          <!-- JS 渲染：今日推荐动作列表 -->
+        </div>
+      </section>
+
+      <!-- ═══════════ 我的训练计划 ═══════════ -->
+      <section class="home-section">
+        <div class="section-head">
+          <div>
+            <div class="head-kicker">My Plan</div>
+            <h2>我的训练计划</h2>
+          </div>
+          <a href="coach.html" class="head-link">重新制定 →</a>
+        </div>
+        <div id="myPlan" class="reveal">
+          <!-- JS 渲染：已生成计划摘要 / 引导制定 -->
+        </div>
+      </section>
+
+      <!-- ═══════════ 部位快捷入口 ═══════════ -->
+      <section class="home-section">
+        <div class="section-head">
+          <div>
+            <div class="head-kicker">Body Focus</div>
+            <h2>按部位训练</h2>
+          </div>
+          <a href="exercise.html" class="head-link">查看全部动作 →</a>
+        </div>
+        <div class="part-grid reveal-stagger" id="partGrid">
+          <!-- JS 渲染：6 张部位卡片 -->
+        </div>
+      </section>
+
+      <!-- ═══════════ 热门动作 ═══════════ -->
+      <section class="home-section">
+        <div class="section-head">
+          <div>
+            <div class="head-kicker">Featured</div>
+            <h2>热门动作</h2>
+          </div>
+          <a href="exercise.html" class="head-link">查看更多 →</a>
+        </div>
+        <div class="card-grid reveal" id="hotGrid">
+          <!-- JS 渲染：骨架屏 → 热门卡片 -->
+        </div>
+      </section>
+
+      <!-- ═══════════ 训练数据 ═══════════ -->
+      <section class="home-section">
+        <div class="section-head">
+          <div>
+            <div class="head-kicker">Progress</div>
+            <h2>训练数据</h2>
+          </div>
+          <a href="history.html" class="head-link">查看记录 →</a>
+        </div>
+        <div id="progressStats" class="reveal">
+          <!-- JS 渲染：训练统计卡片 -->
+        </div>
+      </section>
+
+    </div>
+  </main>
+
+  <!-- 页脚占位（js/ui.js 注入） -->
+  <div id="site-footer"></div>
+
+  <!-- 回到顶部按钮 -->
+  <button class="back-top" id="backTop" title="回到顶部">↑</button>
+
+  <!-- ═══════════ 脚本 ═══════════ -->
+  <script src="js/theme.js"></script>
+  <script src="js/storage.js"></script>
+  <script src="js/data.js"></script>
+  <script src="js/exerciseService.js"></script>
+  <script src="js/ui.js"></script>
+  <script>
+    /* ── 首页逻辑（商业级动效版）────────────────── */
+    (function () {
+      'use strict';
+
+      // 注入导航与页脚
+      WBUI.renderNav('index.html');
+      WBUI.renderFooter();
+
+      /** 热门动作精选 id（覆盖六大部位的代表性动作） */
+      var HOT_IDS = [
+        '0025', // barbell bench press（胸）
+        '0308', // dumbbell fly（胸）
+        '0662', // push-up（胸）
+        '0652', // pull-up（背）
+        '1326', // chin-up（背）
+        '0032', // barbell deadlift（背/腿）
+        '0334', // dumbbell lateral raise（肩）
+        '0405', // dumbbell seated shoulder press（肩）
+        '0043', // barbell full squat（腿）
+        '1372', // barbell standing calf raise（腿）
+        '0001', // 3/4 sit-up（腹）
+        '0294'  // dumbbell biceps curl（臂）
+      ];
+
+      /** 六大部位配置（颜色渐变 + 图标） */
+      var PARTS = [
+        { id: 'chest',     zh: '胸部', en: 'Chest',     icon: '🏋️', grad: 'linear-gradient(135deg,#ff8a6b,#e8503a)' },
+        { id: 'back',      zh: '背部', en: 'Back',      icon: '🧗', grad: 'linear-gradient(135deg,#6b9bf5,#3a6fd8)' },
+        { id: 'shoulders', zh: '肩部', en: 'Shoulders', icon: '🏔️', grad: 'linear-gradient(135deg,#ffc46b,#f08c2e)' },
+        { id: 'legs',      zh: '腿部', en: 'Legs',      icon: '🦵', grad: 'linear-gradient(135deg,#b09bfa,#7c5ce0)' },
+        { id: 'abs',       zh: '腹肌', en: 'Abs',       icon: '🔥', grad: 'linear-gradient(135deg,#4ddb9a,#00a862)' },
+        { id: 'arms',      zh: '手臂', en: 'Arms',      icon: '💪', grad: 'linear-gradient(135deg,#fb8bc0,#e04a9a)' }
+      ];
+
+      /**
+       * 滚动显现动画：元素进入视口后加 .visible
+       * @param {string} selector - 目标元素选择器
+       */
+      function initReveal(selector) {
+        var els = document.querySelectorAll(selector);
+        if (!('IntersectionObserver' in window)) {
+          els.forEach(function (el) { el.classList.add('visible'); });
+          return;
+        }
+        var observer = new IntersectionObserver(function (entries) {
+          entries.forEach(function (entry) {
+            if (entry.isIntersecting) {
+              entry.target.classList.add('visible');
+              observer.unobserve(entry.target);
+            }
+          });
+        }, { threshold: 0.08 });
+        els.forEach(function (el) { observer.observe(el); });
+      }
+
+      /**
+       * 数字滚动动画（easeOutCubic）
+       * @param {HTMLElement} el - 目标元素
+       * @param {number} target - 目标值
+       */
+      function animateNumber(el, target) {
+        var duration = 950;
+        var startTime = null;
+        function step(ts) {
+          if (!startTime) startTime = ts;
+          var p = Math.min((ts - startTime) / duration, 1);
+          p = 1 - Math.pow(1 - p, 3); // easeOutCubic
+          el.textContent = Math.round(target * p).toLocaleString();
+          if (p < 1) requestAnimationFrame(step);
+        }
+        requestAnimationFrame(step);
+      }
+
+      /**
+       * 渲染六大部位快捷入口卡片
+       * @param {HTMLElement} container
+       * @param {Array} exercises - 全部动作（用于计数）
+       */
+      function renderPartCards(container, exercises) {
+        var html = PARTS.map(function (p) {
+          var count = WBData.filterByCategory(p.id, exercises).length;
+          return (
+            '<div class="part-card" style="background:' + p.grad + '" data-cat="' + p.id + '">' +
+              '<span class="part-icon">' + p.icon + '</span>' +
+              '<div class="part-name">' + p.zh + '</div>' +
+              '<div class="part-en">' + p.en + '</div>' +
+              '<span class="part-count">' + count + ' 个动作</span>' +
+            '</div>'
+          );
+        }).join('');
+        container.innerHTML = html;
+
+        // 点击部位卡 → 动作大全页并带上分类参数
+        container.querySelectorAll('.part-card').forEach(function (card) {
+          card.addEventListener('click', function () {
+            var cat = card.getAttribute('data-cat');
+            window.location.href = 'exercise.html?cat=' + cat;
+          });
+        });
+      }
+
+      /**
+       * 渲染今日训练推荐
+       * @param {HTMLElement} container
+       * @param {Array} list - 动作列表（AI 计划模式已带 _sets/_reps/_rest）
+       * @param {string} tag - 推荐依据说明（如「根据你的目标 · 减脂」）
+       * @param {object} [opts] - { source:'plan'|'random', doneAll:boolean }
+       */
+      function renderTodayPlan(container, list, tag, opts) {
+        opts = opts || {};
+        var planMode = opts.source === 'plan';
+        var html = list.map(function (ex, i) {
+          var rec = (Number(ex._sets) > 0)
+            ? { sets: ex._sets, reps: ex._reps, rest: ex._rest || '休息 60s' }
+            : WBData.getRecommendedSets(ex);
+          var partZh = WBData.bodyPartZh(ex.body_part);
+          return (
+            '<div class="today-item" data-id="' + ex.id + '">' +
+              '<span class="today-index">' + (i + 1) + '</span>' +
+              '<img class="today-img" src="' + ex.image + '" alt="' + ex.name + '" loading="lazy">' +
+              '<div class="today-body">' +
+                '<div class="today-name">' + ex.name + '</div>' +
+                '<div class="today-meta">' + partZh + ' · ' + WBData.equipmentZh(ex.equipment) + '</div>' +
+              '</div>' +
+              '<div class="today-reps">' +
+                '<span class="reps-badge">' + rec.sets + ' × ' + rec.reps + '</span>' +
+                '<span class="reps-rest">' + rec.rest + '</span>' +
+              '</div>' +
+            '</div>'
+          );
+        }).join('');
+
+        var actions;
+        if (opts.doneAll) {
+          actions =
+            '<span class="today-done-badge">🎉 本周计划已完成</span>' +
+            '<a href="plan.html" class="btn btn-primary btn-sm">查看完整计划</a>';
+        } else if (planMode) {
+          actions = '<a href="plan.html" class="btn btn-primary btn-sm">去完成今日训练</a>';
+        } else {
+          actions =
+            '<button class="btn btn-outline btn-sm" id="regenToday">🔄 换一批</button>' +
+            '<a href="plan.html" class="btn btn-primary btn-sm">开始今日训练</a>';
+        }
+
+        container.innerHTML =
+          '<div class="today-card">' +
+            '<div class="today-head">' +
+              '<div>' +
+                '<div class="today-kicker">Daily Workout</div>' +
+                '<div class="today-title">今日训练</div>' +
+                '<div class="today-tag">' + (tag || '') + '</div>' +
+              '</div>' +
+              '<div class="today-actions">' + actions + '</div>' +
+            '</div>' +
+            '<div class="today-list">' + html + '</div>' +
+          '</div>';
+
+        // 换一批：仅随机模式可用
+        var regen = document.getElementById('regenToday');
+        if (regen) {
+          regen.addEventListener('click', function () {
+            renderTodayPlan(container, WBData.getRandomExercises(5), tag);
+          });
+        }
+
+        // 点击跳详情
+        container.querySelectorAll('.today-item').forEach(function (item) {
+          item.addEventListener('click', function () {
+            window.location.href = 'detail.html?id=' + item.getAttribute('data-id');
+          });
+        });
+      }
+
+      /**
+       * 最近 N 次训练涉及的主要部位（去重）
+       * @param {Array} logs - 训练日志
+       * @param {number} n - 往回看几次
+       * @returns {string[]}
+       */
+      function recentBodyParts(logs, n) {
+        var seen = [];
+        var count = 0;
+        for (var i = 0; i < logs.length && count < n; i++) {
+          var log = logs[i];
+          var parts = (log.exercises || []).map(function (e) { return e.body_part; });
+          if (log.body_part) parts.push(log.body_part);
+          for (var j = 0; j < parts.length; j++) {
+            if (parts[j] && seen.indexOf(parts[j]) === -1) {
+              seen.push(parts[j]);
+            }
+          }
+          if (parts.length) count++;
+        }
+        return seen;
+      }
+
+      /**
+       * 从 AI 计划中找「本周下一个待练」的 session
+       * 规则：按 day 排序，本周（周一至今）打过卡的 title 视为完成，
+       *      返回第一个未完成的；全部完成返回最后一个（供回顾）。
+       * @param {object} plan - wb_plan
+       * @param {Array} logs - 训练日志
+       * @returns {{session:object|null, doneAll:boolean}}
+       */
+      function nextSessionFromPlan(plan, logs) {
+        if (!plan || !plan.sessions || !plan.sessions.length) {
+          return { session: null, doneAll: false };
+        }
+        var sessions = plan.sessions.slice().sort(function (a, b) {
+          return (a.day || 0) - (b.day || 0);
+        });
+        var pid = plan.generated_at || plan.plan_name || '';
+        var now = new Date();
+        var weekStart = new Date(now.getFullYear(), now.getMonth(), now.getDate() - ((now.getDay() + 6) % 7));
+        var done = {};
+        logs.forEach(function (l) {
+          if (String(l.plan_id) === String(pid) && l.session_title &&
+              l.date && new Date(l.date).getTime() >= weekStart.getTime()) {
+            done[l.session_title] = true;
+          }
+        });
+        for (var i = 0; i < sessions.length; i++) {
+          var title = (sessions[i].title || '训练日 ' + (i + 1)).trim();
+          if (!done[title]) return { session: sessions[i], doneAll: false };
+        }
+        return { session: sessions[sessions.length - 1], doneAll: true };
+      }
+
+      /**
+       * 生成今日训练推荐
+       * 优先级：AI 计划（本周下一个待练 session）> 画像+日志规则 > 随机
+       * @param {Array} exercises - 全部动作
+       * @returns {{list:Array, tag:string, opts:object}}
+       */
+      function buildTodayWorkout(exercises) {
+        // ── 1. AI 计划优先：本周下一个待练的训练日 ──
+        var plan = WBStore.getPlan();
+        if (plan && plan.sessions && plan.sessions.length) {
+          var nxt = nextSessionFromPlan(plan, WBStore.getLogs());
+          var session = nxt.session;
+          if (session) {
+            // 按 id 反查数据库补全图片/meta，并附上 AI 给的组次
+            var list = (session.exercises || []).map(function (e, i) {
+              var found = WBData.getExerciseById(e.id);
+              if (!found) return null;
+              var item = Object.assign({}, found);
+              var s = session.exercises[i] || {};
+              if (Number(s.sets) > 0) item._sets = s.sets;
+              if (s.reps) item._reps = s.reps;
+              if (Number(s.rest_seconds) > 0) item._rest = '休息 ' + s.rest_seconds + 's';
+              return item;
+            }).filter(Boolean);
+            if (list.length) {
+              return {
+                list: list,
+                tag: 'AI 计划 · ' + (session.title || ('DAY ' + session.day)),
+                opts: { source: 'plan', doneAll: !!nxt.doneAll }
+              };
+            }
+          }
+        }
+
+        // ── 2. 画像 + 训练记录规则（无计划或计划动作失效时兜底）──
+        var profile = WBStore.getProfile();
+        var logs = WBStore.getLogs();
+        if (profile && profile.goal && WBService.GOAL_RULES[profile.goal]) {
+          var pool = WBService.filterByGoal(profile.goal, profile, exercises);
+          var recent = recentBodyParts(logs, 3);
+          if (recent.length) {
+            var avoided = pool.filter(function (ex) {
+              return recent.indexOf(ex.body_part) === -1;
+            });
+            if (avoided.length >= 3) pool = avoided;
+          }
+          var ruleLabel = WBService.GOAL_RULES[profile.goal].label;
+          var hasEquip = profile.equipment && profile.equipment.length;
+          return {
+            list: WBData.getRandomExercises(5, pool),
+            tag: '根据你的目标 · ' + ruleLabel + (hasEquip ? ' · 已适配器械' : ''),
+            opts: { source: 'random' }
+          };
+        }
+
+        // ── 3. 随机（未建档）──
+        return {
+          list: WBData.getRandomExercises(5),
+          tag: '还没有档案 · 去「制定计划」获得个性化推荐',
+          opts: { source: 'random' }
+        };
+      }
+
+      /**
+       * 渲染「我的训练计划」摘要（未生成时引导去 coach.html）
+       * @param {HTMLElement} container
+       */
+      function renderMyPlan(container) {
+        var plan = WBStore.getPlan();
+        if (plan && plan.sessions && plan.sessions.length) {
+          var days = plan.sessions.slice(0, 4).map(function (s) {
+            return (
+              '<div class="plan-day">' +
+                '<span class="plan-day-label">第 ' + s.day + ' 天</span>' +
+                '<span class="plan-day-title">' + (s.title || '训练日') + '</span>' +
+                '<span class="plan-day-count">' + (s.exercises ? s.exercises.length : 0) + ' 个动作</span>' +
+              '</div>'
+            );
+          }).join('');
+          container.innerHTML =
+            '<div class="plan-card">' +
+              '<div class="plan-card-head">' +
+                '<div class="plan-card-name">' + (plan.plan_name || '我的训练计划') + '</div>' +
+                '<div class="plan-card-meta">' +
+                  '每周 ' + (plan.weekly_days || plan.sessions.length) + ' 天 · 目标 ' + (plan.goal || '—') + ' · ' +
+                  '<a href="plan.html">查看全部 →</a>' +
+                '</div>' +
+              '</div>' +
+              '<div class="plan-days">' + days + '</div>' +
+            '</div>';
+        } else {
+          container.innerHTML =
+            '<div class="empty-cta">' +
+              '<span class="empty-cta-icon">🧑‍🏫</span>' +
+              '<p class="empty-cta-title">还没有你的专属计划</p>' +
+              '<p class="empty-cta-desc">告诉我你的目标、时间和器械，为你生成一周训练计划</p>' +
+              '<a href="coach.html" class="btn btn-primary">制定我的计划</a>' +
+            '</div>';
+        }
+      }
+
+      /**
+       * 渲染训练数据统计（无记录时引导）
+       * @param {HTMLElement} container
+       */
+      function renderProgress(container) {
+        var logs = WBStore.getLogs();
+        if (!logs.length) {
+          container.innerHTML =
+            '<div class="empty-cta">' +
+              '<span class="empty-cta-icon">📈</span>' +
+              '<p class="empty-cta-title">还没有训练记录</p>' +
+              '<p class="empty-cta-desc">完成一次训练并打卡，这里会展示你的成长轨迹</p>' +
+              '<a href="plan.html" class="btn btn-outline">开始第一次训练</a>' +
+            '</div>';
+          return;
+        }
+
+        // 统计
+        var total = logs.length;
+        var now = new Date();
+        var weekStart = new Date(now.getFullYear(), now.getMonth(), now.getDate() - ((now.getDay() + 6) % 7));
+        var weekCount = logs.filter(function (l) {
+          return l.date && new Date(l.date).getTime() >= weekStart.getTime();
+        }).length;
+        var streak = calcStreak(logs);
+        var totalMin = logs.reduce(function (sum, l) { return sum + (l.duration || 0); }, 0);
+        var hours = (totalMin / 60).toFixed(1);
+
+        // 最常训练部位
+        var partCount = {};
+        logs.forEach(function (l) {
+          (l.exercises || []).forEach(function (e) {
+            if (e.body_part) partCount[e.body_part] = (partCount[e.body_part] || 0) + 1;
+          });
+        });
+        var topPart = null, topN = 0;
+        Object.keys(partCount).forEach(function (k) {
+          if (partCount[k] > topN) { topN = partCount[k]; topPart = k; }
+        });
+
+        container.innerHTML =
+          '<div class="progress-grid">' +
+            statCard(total, '累计训练', '次') +
+            statCard(weekCount, '本周训练', '次') +
+            statCard(streak, '连续训练', '天') +
+            statCard(hours, '累计时长', '小时') +
+          '</div>' +
+          (topPart ? '<div class="progress-foot">🏆 最常训练部位：<b>' + WBData.bodyPartZh(topPart) + '</b></div>' : '');
+      }
+
+      /** 单张统计卡 */
+      function statCard(num, label, unit) {
+        return (
+          '<div class="progress-card">' +
+            '<div class="progress-num">' + num + '<small>' + unit + '</small></div>' +
+            '<div class="progress-label">' + label + '</div>' +
+          '</div>'
+        );
+      }
+
+      /** 连续训练天数（今天无记录则从昨天起算，按本地日期） */
+      function calcStreak(logs) {
+        var days = {};
+        logs.forEach(function (l) {
+          if (l.date) days[isoLocal(l.date)] = true;
+        });
+        function iso(d) {
+          return d.getFullYear() + '-' +
+            String(d.getMonth() + 1).padStart(2, '0') + '-' +
+            String(d.getDate()).padStart(2, '0');
+        }
+        function isoLocal(dateStr) {
+          return iso(new Date(dateStr));
+        }
+        var cur = new Date();
+        if (!days[iso(cur)]) cur.setDate(cur.getDate() - 1);
+        var streak = 0;
+        while (days[iso(cur)]) {
+          streak++;
+          cur.setDate(cur.getDate() - 1);
+        }
+        return streak;
+      }
+
+      /** 启动函数 */
+      function init() {
+        var hotGrid = document.getElementById('hotGrid');
+        var todayPlan = document.getElementById('todayPlan');
+        var partGrid = document.getElementById('partGrid');
+        var myPlan = document.getElementById('myPlan');
+        var progressStats = document.getElementById('progressStats');
+
+        // 先显示骨架屏
+        WBUI.renderSkeleton(hotGrid, 12);
+
+        // 我的计划 / 训练数据（不依赖数据文件，先渲染）
+        renderMyPlan(myPlan);
+        renderProgress(progressStats);
+
+        WBData.fetchExercises().then(function (exercises) {
+          // ── 统计数字（滚动动画）──
+          var parts = {};
+          var equips = {};
+          exercises.forEach(function (ex) {
+            parts[ex.body_part] = true;
+            equips[ex.equipment] = true;
+          });
+          animateNumber(document.querySelectorAll('#heroStats .stat-num')[0], exercises.length);
+          animateNumber(document.querySelectorAll('#heroStats .stat-num')[1], Object.keys(parts).length);
+          animateNumber(document.querySelectorAll('#heroStats .stat-num')[2], Object.keys(equips).length);
+
+          // ── 部位快捷入口 ──
+          renderPartCards(partGrid, exercises);
+
+          // ── 热门动作：按 id 匹配（不足用随机补齐）──
+          var hotList = HOT_IDS
+            .map(function (id) { return WBData.getExerciseById(id); })
+            .filter(Boolean);
+          if (hotList.length < 12) {
+            hotList = hotList.concat(WBData.getRandomExercises(12 - hotList.length));
+          }
+          WBUI.renderCards(hotGrid, hotList);
+
+          // ── 今日训练：AI 计划 > 画像+日志规则 > 随机 ──
+          var today = buildTodayWorkout(exercises);
+          renderTodayPlan(todayPlan, today.list, today.tag, today.opts);
+        }).catch(function () {
+          WBUI.showError(hotGrid);
+        });
+      }
+
+      // ── 回到顶部按钮 ──
+      var backTop = document.getElementById('backTop');
+      window.addEventListener('scroll', function () {
+        backTop.classList.toggle('show', window.scrollY > 600);
+      }, { passive: true });
+      backTop.addEventListener('click', function () {
+        window.scrollTo({ top: 0, behavior: 'smooth' });
+      });
+
+      // 页面加载完成启动（滚动动画在数据渲染完成后初始化）
+      function boot() {
+        init();
+        initReveal('.reveal');
+        initReveal('.reveal-stagger');
+      }
+
+      if (document.readyState === 'loading') {
+        document.addEventListener('DOMContentLoaded', boot);
+      } else {
+        boot();
+      }
+    })();
+  </script>
+</body>
+</html>

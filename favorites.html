@@ -1,0 +1,224 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<!-- ==========================================================================
+  我AI健身 - 我的收藏
+  文件作用：展示用户收藏的动作与最近浏览记录
+  修改时间：2026-08-12
+  功能说明：
+    1. 收藏动作卡片（可取消收藏）
+    2. 最近浏览记录（最多 10 条）
+    3. 空状态引导去动作库
+  依赖：css/style.css、js/theme.js、js/storage.js、js/data.js、js/ui.js
+  ========================================================================== -->
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <meta name="description" content="我的收藏动作 - 我AI健身。">
+  <title>我的收藏 - 我AI健身</title>
+  <link rel="stylesheet" href="css/style.css">
+</head>
+<body>
+
+  <!-- 导航占位（js/ui.js 注入） -->
+  <div id="site-nav"></div>
+
+  <main class="page-main">
+    <div class="container">
+
+      <div class="page-head fade-in-up">
+        <div class="page-kicker">Favorites</div>
+        <h1>❤️ 我的收藏 <span id="favCount" class="fav-count-badge"></span></h1>
+        <p>收藏你最常练的动作，随时快速找到。</p>
+      </div>
+
+      <!-- 分类筛选 + 清空 -->
+      <div class="fav-toolbar" style="display:flex;align-items:center;gap:12px;flex-wrap:wrap;">
+        <div class="filter-bar" id="favFilterBar" style="margin:0 0 20px;flex:1;min-width:0;"></div>
+        <button class="btn btn-outline btn-sm" id="clearFavBtn" style="flex-shrink:0;display:none;margin-bottom:20px;" title="清空全部收藏">🗑 清空收藏</button>
+      </div>
+
+      <!-- 收藏列表 -->
+      <div id="favGrid" class="card-grid">
+        <!-- JS 渲染：收藏动作卡片 -->
+      </div>
+
+      <!-- 最近浏览 -->
+      <section style="margin-top:56px;">
+        <h2 class="section-title" style="font-size:22px;">🕐 最近浏览</h2>
+        <div id="recentList" style="margin-top:16px;">
+          <!-- JS 渲染：最近浏览列表 -->
+        </div>
+      </section>
+
+    </div>
+  </main>
+
+  <!-- 页脚占位（js/ui.js 注入） -->
+  <div id="site-footer"></div>
+
+  <!-- ═══════════ 脚本 ═══════════ -->
+  <script src="js/theme.js"></script>
+  <script src="js/storage.js"></script>
+  <script src="js/data.js"></script>
+  <script src="js/exerciseService.js"></script>
+  <script src="js/ui.js"></script>
+  <script>
+    /* ── 收藏页逻辑 ─────────────────────────────── */
+    (function () {
+      'use strict';
+
+      WBUI.renderNav('favorites.html');
+      WBUI.renderFooter();
+
+      var favGrid = document.getElementById('favGrid');
+      var recentList = document.getElementById('recentList');
+      var favFilterBar = document.getElementById('favFilterBar');
+      var favCountEl = document.getElementById('favCount');
+      var clearFavBtn = document.getElementById('clearFavBtn');
+      var currentCat = 'all';
+
+      /** 分类筛选 chips（带每类计数） */
+      function renderFilterChips(list) {
+        var cats = WBService.CATEGORIES || [];
+        var counts = {};
+        cats.forEach(function (c) { counts[c.id] = 0; });
+        list.forEach(function (ex) {
+          cats.forEach(function (c) {
+            if (c.parts.indexOf(ex.body_part) !== -1) counts[c.id]++;
+          });
+        });
+        var html = '<button class="filter-chip' + (currentCat === 'all' ? ' active' : '') +
+          '" data-cat="all">全部 <span style="opacity:.75">' + list.length + '</span></button>';
+        cats.forEach(function (c) {
+          html += '<button class="filter-chip' + (currentCat === c.id ? ' active' : '') +
+            '" data-cat="' + c.id + '">' + c.label + ' <span style="opacity:.75">' + counts[c.id] + '</span></button>';
+        });
+        favFilterBar.innerHTML = html;
+        favFilterBar.querySelectorAll('.filter-chip').forEach(function (chip) {
+          chip.addEventListener('click', function () {
+            currentCat = chip.getAttribute('data-cat');
+            favFilterBar.querySelectorAll('.filter-chip').forEach(function (c) {
+              c.classList.toggle('active', c === chip);
+            });
+            renderFavorites();
+          });
+        });
+      }
+
+      /** 空状态（无收藏 / 当前分类无收藏） */
+      function emptyHtml(title, desc, btn) {
+        return '<div class="empty-cta" style="text-align:center;padding:44px 24px;background:var(--bg-surface);border:1.5px dashed var(--border);border-radius:var(--radius-lg);grid-column:1/-1;">' +
+          '<span style="font-size:38px;display:block;margin-bottom:10px;">🤍</span>' +
+          '<p style="font-size:17px;font-weight:700;margin-bottom:6px;">' + title + '</p>' +
+          '<p style="font-size:13.5px;color:var(--text-secondary);margin-bottom:18px;">' + desc + '</p>' +
+          btn +
+        '</div>';
+      }
+
+      /** 收藏动作（含分类筛选） */
+      function renderFavorites() {
+        var ids = WBStore.getFavorites();
+        WBUI.renderSkeleton(favGrid, Math.min(ids.length || 8, 8));
+        WBData.fetchExercises().then(function (exercises) {
+          var list = ids
+            .map(function (id) { return WBData.getExerciseById(id); })
+            .filter(Boolean);
+          favCountEl.textContent = list.length ? list.length + ' 个动作' : '';
+          if (!list.length) {
+            favFilterBar.innerHTML = '';
+            clearFavBtn.style.display = 'none';
+            favGrid.innerHTML = emptyHtml('还没有收藏动作', '浏览动作时点击卡片右上角的 🤍 即可收藏',
+              '<a href="exercise.html" class="btn btn-primary">去逛逛动作库</a>');
+            return;
+          }
+          clearFavBtn.style.display = '';
+          renderFilterChips(list);
+          // 按分类筛选
+          var filtered = list;
+          if (currentCat !== 'all') {
+            var cat = (WBService.CATEGORIES || []).filter(function (c) { return c.id === currentCat; })[0];
+            if (cat) filtered = list.filter(function (ex) { return cat.parts.indexOf(ex.body_part) !== -1; });
+          }
+          if (!filtered.length) {
+            favGrid.innerHTML = emptyHtml('该分类下还没有收藏', '换个分类看看，或去动作库收藏更多动作',
+              '<button class="btn btn-outline" id="showAllFavBtn">查看全部收藏</button>');
+            var back = document.getElementById('showAllFavBtn');
+            if (back) back.addEventListener('click', function () {
+              currentCat = 'all';
+              renderFavorites();
+            });
+            return;
+          }
+          WBUI.renderCards(favGrid, filtered);
+        }).catch(function () {
+          WBUI.showError(favGrid);
+        });
+      }
+
+      // 取消收藏 → 自动移除卡片（委托绑定，仅一次）
+      favGrid.addEventListener('click', function (e) {
+        var btn = e.target && e.target.closest ? e.target.closest('.card-fav') : null;
+        if (!btn) return;
+        var id = btn.getAttribute('data-fav');
+        if (id && !WBStore.isFavorite(id)) {
+          setTimeout(renderFavorites, 0);
+        }
+      });
+
+      /** 清空收藏 */
+      clearFavBtn.addEventListener('click', function () {
+        if (!WBStore.getFavorites().length) return;
+        if (!window.confirm('确定清空全部收藏吗？此操作不可撤销。')) return;
+        WBStore.clearFavorites();
+        currentCat = 'all';
+        renderFavorites();
+        renderRecent();
+      });
+
+      /** 最近浏览 */
+      function renderRecent() {
+        var ids = WBStore.getRecentViews();
+        if (!ids.length) {
+          recentList.innerHTML = '';
+          return;
+        }
+        WBData.fetchExercises().then(function () {
+          var list = ids
+            .map(function (id) { return WBData.getExerciseById(id); })
+            .filter(Boolean);
+          if (!list.length) {
+            recentList.innerHTML = '';
+            return;
+          }
+          var html = list.map(function (ex) {
+            var partZh = WBData.bodyPartZh(ex.body_part);
+            return (
+              '<div class="today-item" data-id="' + ex.id + '" style="display:flex;align-items:center;gap:16px;padding:12px;border-radius:var(--radius-md);cursor:pointer;transition:background .2s;">' +
+                '<img class="today-img" src="' + ex.image + '" alt="' + ex.name + '" loading="lazy" style="width:52px;height:52px;border-radius:var(--radius-sm);object-fit:cover;flex-shrink:0;box-shadow:var(--shadow-sm);">' +
+                '<div style="flex:1;min-width:0;">' +
+                  '<div style="font-weight:600;font-size:14.5px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;">' + ex.name + '</div>' +
+                  '<div style="font-size:12.5px;color:var(--text-secondary);margin-top:2px;">' + partZh + ' · ' + WBData.equipmentZh(ex.equipment) + '</div>' +
+                '</div>' +
+                '<span style="font-size:12px;color:var(--text-tertiary);">查看 →</span>' +
+              '</div>'
+            );
+          }).join('');
+          recentList.innerHTML =
+            '<div class="today-card" style="background:var(--bg-surface);border:1px solid var(--border-light);border-radius:var(--radius-lg);overflow:hidden;padding:10px 14px;">' +
+              html +
+            '</div>';
+
+          recentList.querySelectorAll('.today-item').forEach(function (item) {
+            item.addEventListener('click', function () {
+              window.location.href = 'detail.html?id=' + item.getAttribute('data-id');
+            });
+          });
+        });
+      }
+
+      renderFavorites();
+      renderRecent();
+    })();
+  </script>
+</body>
+</html>

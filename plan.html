@@ -1,0 +1,429 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<!-- ==========================================================================
+  我AI健身 - 训练计划
+  文件作用：渲染 AI 教练生成的个性化周计划（阶段6）+ 本地今日推荐兜底
+  修改时间：2026-08-13
+  功能说明：
+    1. AI 专属训练计划：从 wb_plan 读取并渲染计划卡（每日 session + 动作卡）
+       - 每个动作带 id，点击可跳 detail.html 查看完整教学
+       - 动作信息（图片/部位/器械）按 id 从数据库反查补全
+       - 无计划时引导去 coach.html 生成；可一键重新生成
+    2. 今日训练推荐：本地随机 5 个动作（无需 AI，离线可用）
+    3. 训练安全须知
+  依赖：css/style.css、js/theme.js、js/storage.js、js/data.js、js/exerciseService.js、
+        js/ui.js、js/api.js
+  ========================================================================== -->
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <meta name="description" content="AI 专属训练计划与今日训练推荐 - 我AI健身。">
+  <title>训练计划 - 我AI健身</title>
+  <link rel="stylesheet" href="css/style.css">
+</head>
+<body>
+
+  <!-- 导航占位（js/ui.js 注入） -->
+  <div id="site-nav"></div>
+
+  <main class="page-main">
+    <div class="container">
+
+      <!-- ═══════════ AI 专属训练计划 ═══════════ -->
+      <section class="plan-hero fade-in-up">
+        <div class="date-badge" id="todayBadge">今日训练</div>
+        <h1 class="section-title">🧠 AI 专属训练计划</h1>
+        <p class="section-subtitle" style="margin-bottom:20px;">基于你的画像与 1324 个真实动作生成的个性化周计划。点击动作可查看完整教学。</p>
+        <div id="aiPlan">
+          <!-- JS 渲染：AI 计划 / 空状态引导 -->
+        </div>
+      </section>
+
+      <!-- ═══════════ 今日训练推荐 ═══════════ -->
+      <section style="margin-top:56px;">
+        <div style="display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:10px;">
+          <h2 class="section-title" style="margin-bottom:0;">🎯 今日训练推荐</h2>
+          <button class="btn btn-outline btn-sm" onclick="window.location.reload()">🔄 换一批推荐</button>
+        </div>
+        <p class="section-subtitle">随机推荐 5 个动作，覆盖不同部位。点击动作可查看完整教学。</p>
+        <div id="todayPlan">
+          <!-- JS 渲染：今日推荐 -->
+        </div>
+      </section>
+
+      <!-- ═══════════ 训练须知 ═══════════ -->
+      <section style="margin-top:56px;">
+        <div style="background:var(--bg-surface);border:1px solid var(--border-light);border-radius:var(--radius-lg);padding:28px;">
+          <h3 style="font-size:18px;font-weight:700;margin-bottom:16px;display:flex;align-items:center;gap:8px;">
+            <span style="width:4px;height:18px;background:var(--primary);border-radius:2px;display:inline-block;"></span>
+            训练安全须知
+          </h3>
+          <ul class="tip-list">
+            <li><strong>热身：</strong>训练前进行 5-10 分钟全身热身，激活目标肌群。</li>
+            <li><strong>动作质量：</strong>宁轻勿重，先掌握标准动作再增加负重。</li>
+            <li><strong>休息：</strong>同一肌群训练间隔至少 48 小时，给肌肉恢复时间。</li>
+            <li><strong>补水：</strong>训练过程中少量多次补水。</li>
+            <li><strong>疼痛信号：</strong>出现尖锐疼痛立即停止，不要硬撑。</li>
+            <li><strong>渐进超负荷：</strong>每周小幅增加重量或次数，稳步进步。</li>
+          </ul>
+        </div>
+      </section>
+
+    </div>
+  </main>
+
+  <!-- 页脚占位（js/ui.js 注入） -->
+  <div id="site-footer"></div>
+
+  <!-- ═══════════ 脚本 ═══════════ -->
+  <script src="js/theme.js"></script>
+  <script src="js/storage.js"></script>
+  <script src="js/data.js"></script>
+  <script src="js/exerciseService.js"></script>
+  <script src="js/ui.js"></script>
+  <script src="js/api.js"></script>
+  <script>
+    /* ── 训练计划逻辑 ─────────────────────────── */
+    (function () {
+      'use strict';
+
+      // 注入导航与页脚
+      WBUI.renderNav('plan.html');
+      WBUI.renderFooter();
+
+      var todayBadge = document.getElementById('todayBadge');
+      var aiPlanEl = document.getElementById('aiPlan');
+      var todayPlanEl = document.getElementById('todayPlan');
+
+      // 日期徽章
+      var now = new Date();
+      var weekZh = ['日', '一', '二', '三', '四', '五', '六'][now.getDay()];
+      todayBadge.textContent =
+        now.getFullYear() + '年' + (now.getMonth() + 1) + '月' + now.getDate() + '日 · 星期' + weekZh;
+
+      // 目标中文映射（与后端 prompt 约定一致）
+      var GOAL_ZH = {
+        muscle: '增肌', fat_loss: '减脂', shaping: '塑形',
+        endurance: '体能', health: '保持健康', cardio: '有氧'
+      };
+
+      /** 动作数据库 id → 实体 Map（渲染 AI 计划时反查补全图片/部位/器械） */
+      var exMap = {};
+
+      /**
+       * 动作卡 HTML：按 id 反查数据库补全图片与中文 meta
+       */
+      function exerciseRowHtml(ex, idx) {
+        var found = exMap[String(ex.id)];
+        var name = (found && found.name) || ex.name || '未知动作';
+        var img = found && found.image
+          ? '<img class="plan-img" src="' + found.image + '" alt="' + name + '" loading="lazy">'
+          : '<div class="plan-img" style="display:flex;align-items:center;justify-content:center;background:var(--bg-subtle);font-size:22px;">💪</div>';
+        var meta = '';
+        if (found) {
+          var bits = [];
+          if (found.body_part) bits.push(WBData.bodyPartZh(found.body_part));
+          if (found.target) bits.push(WBData.targetZh(found.target));
+          if (found.equipment) bits.push(WBData.equipmentZh(found.equipment));
+          meta = '<div class="plan-meta">' + bits.join(' · ') + '</div>';
+        }
+        var sets = ex.sets || 3;
+        var reps = ex.reps || 12;
+        var rest = ex.rest_seconds != null ? Math.round(ex.rest_seconds) + 's 休息' : '';
+        return (
+          '<div class="plan-item" data-id="' + ex.id + '">' +
+            img +
+            '<div class="plan-body">' +
+              '<div class="plan-name">' + (idx + 1) + '. ' + name + '</div>' +
+              meta +
+            '</div>' +
+            '<div class="plan-reps">' +
+              '<div class="reps-num">' + sets + ' × ' + reps + '</div>' +
+              '<div class="reps-label">' + rest + '</div>' +
+            '</div>' +
+          '</div>'
+        );
+      }
+
+      /** 给容器内的 .plan-item 绑定跳详情事件 */
+      function bindItemClick(container) {
+        var items = container.querySelectorAll ? container.querySelectorAll('.plan-item') : [];
+        Array.prototype.forEach.call(items, function (item) {
+          item.addEventListener('click', function () {
+            window.location.href = 'detail.html?id=' + item.getAttribute('data-id');
+          });
+        });
+      }
+
+      /**
+       * 渲染 AI 训练计划卡
+       * @param {object|null} plan - wb_plan 中的计划对象
+       * @param {object} profile - 用户画像（用于重新生成）
+       */
+      function renderAiPlan(plan, profile) {
+        // ── 无计划 → 引导去 coach.html ──
+        if (!plan || !plan.sessions || !plan.sessions.length) {
+          aiPlanEl.innerHTML =
+            '<div class="state-hint" style="margin:12px 0;">' +
+              '<span class="state-icon">🤖</span>' +
+              '<p>还没有专属计划。花 1 分钟建立画像，AI 教练为你量身定制。</p>' +
+              '<button class="btn btn-primary" id="goCoachBtn" style="margin-top:14px;">🧑‍🏫 去建立画像</button>' +
+            '</div>';
+          var goBtn = document.getElementById('goCoachBtn');
+          if (goBtn) goBtn.addEventListener('click', function () {
+            window.location.href = 'coach.html';
+          });
+          return;
+        }
+
+        // ── 有计划 → 渲染计划卡 ──
+        var goalZh = GOAL_ZH[plan.goal] || plan.goal || '';
+        var genDate = plan.generated_at ? plan.generated_at.slice(0, 10) : '';
+
+        var head =
+          '<div class="plan-card-head">' +
+            '<div>' +
+              '<h3 style="font-size:19px;font-weight:800;margin:0 0 6px;">📋 ' +
+                (plan.plan_name || '我的专属训练计划') + '</h3>' +
+              '<div class="plan-meta">目标：' + goalZh +
+                ' · 每周 ' + plan.weekly_days + ' 练' +
+                (genDate ? ' · 生成于 ' + genDate : '') + '</div>' +
+            '</div>' +
+            '<div style="display:flex;gap:8px;flex-wrap:wrap;">' +
+              '<button class="btn btn-outline btn-sm" id="adjustPlanBtn">⏱ 调整时长</button>' +
+              '<button class="btn btn-outline btn-sm" id="regenPlanBtn">🔄 重新生成</button>' +
+            '</div>' +
+          '</div>';
+
+        var sessionsHtml = plan.sessions.map(function (s, si) {
+          var items = (s.exercises || []).map(function (ex, i) {
+            return exerciseRowHtml(ex, i);
+          }).join('');
+          var done = isSessionDone(plan, s, si);
+          return (
+            '<div class="plan-day">' +
+              '<div class="plan-day-head">' +
+                '<span class="plan-day-badge">DAY ' + (s.day || si + 1) + '</span>' +
+                '<span class="plan-day-title">' + (s.title || '训练日 ' + (si + 1)) + '</span>' +
+                '<span class="plan-day-count">' + (s.exercises || []).length + ' 个动作</span>' +
+              '</div>' +
+              '<div>' + items + '</div>' +
+              '<div class="plan-day-foot">' +
+                '<button class="btn ' + (done ? 'btn-ghost' : 'btn-primary') + ' btn-sm checkin-btn" data-day="' + (s.day || si + 1) + '" ' + (done ? 'disabled' : '') + '>' +
+                  (done ? '✅ 今日已完成打卡' : '🏁 完成训练，打卡') + '</button>' +
+              '</div>' +
+            '</div>'
+          );
+        }).join('');
+
+        aiPlanEl.innerHTML =
+          '<div class="ai-plan-card">' + head + sessionsHtml + '</div>';
+        bindItemClick(aiPlanEl);
+
+        // 重新生成
+        var regen = document.getElementById('regenPlanBtn');
+        if (regen) {
+          regen.addEventListener('click', function () {
+            regenPlan(profile);
+          });
+        }
+
+        // 调整时长
+        var adjust = document.getElementById('adjustPlanBtn');
+        if (adjust) {
+          adjust.addEventListener('click', function () {
+            adjustPlan(plan, profile);
+          });
+        }
+
+        // 打卡
+        Array.prototype.forEach.call(aiPlanEl.querySelectorAll('.checkin-btn'), function (btn) {
+          btn.addEventListener('click', function () {
+            var day = Number(btn.getAttribute('data-day'));
+            checkInSession(plan, day, profile);
+          });
+        });
+      }
+
+      /**
+       * 判断某天的训练是否已打卡（同日同计划同 session 名视为已完成）
+       * @param {object} plan - 当前计划
+       * @param {object} session
+       * @param {number} si - session 索引
+       */
+      function isSessionDone(plan, session, si) {
+        var logs = WBStore.getLogs();
+        var today = new Date();
+        var iso = today.getFullYear() + '-' +
+          String(today.getMonth() + 1).padStart(2, '0') + '-' +
+          String(today.getDate()).padStart(2, '0');
+        var title = (session.title || '训练日 ' + (si + 1)).trim();
+        return logs.some(function (l) {
+          return String(l.date || '').slice(0, 10) === iso &&
+            l.plan_id === (plan.generated_at || plan.plan_name) &&
+            l.session_title === title;
+        });
+      }
+
+      /** 完成训练打卡：写 wb_logs（动作补全 body_part 供历史统计） */
+      function checkInSession(plan, day, profile) {
+        var session = null;
+        (plan.sessions || []).forEach(function (s) {
+          if (s.day === day || String(s.day) === String(day)) session = s;
+        });
+        if (!session) session = plan.sessions[day - 1] || plan.sessions[0];
+        if (!session) return;
+        if (isSessionDone(plan, session, (plan.sessions || []).indexOf(session))) {
+          alert('这个训练今天已经打过卡啦，明天再来！');
+          return;
+        }
+        if (!confirm('确认完成「' + (session.title || '训练日') + '」并打卡？')) return;
+
+        var minutes = (profile && (profile.minutesPerSession || profile.sessionTime)) || 45;
+        var exDetail = (session.exercises || []).map(function (e) {
+          var found = exMap[String(e.id)];
+          return {
+            id: e.id,
+            name: e.name,
+            sets: e.sets || 3,
+            reps: e.reps || 12,
+            body_part: found ? found.body_part : null,
+            equipment: found ? found.equipment : null
+          };
+        });
+        var now = new Date();
+        WBStore.addLog({
+          date: now.toISOString(),
+          name: (plan.plan_name || '我的计划') + ' · ' + (session.title || '训练日 ' + day),
+          duration: Number(minutes),
+          status: 'done',
+          plan_id: plan.generated_at || plan.plan_name,
+          session_title: (session.title || '训练日 ' + day).trim(),
+          exercises: exDetail
+        });
+        alert('🎉 打卡成功！' + (session.exercises || []).length + ' 个动作已完成，去「训练记录」查看数据吧。');
+        renderAiPlan(plan, profile);
+      }
+
+      /** 调整训练时长：调 AI 重排当前计划 */
+      function adjustPlan(plan, profile) {
+        var mins = window.prompt('每次训练想调整到多少分钟？（20 / 30 / 45 / 60 / 90）', '45');
+        var n = Number(mins);
+        if (!mins || isNaN(n) || n < 10 || n > 180) {
+          alert('请输入 10~180 之间的分钟数。');
+          return;
+        }
+        var btn = document.getElementById('adjustPlanBtn');
+        if (btn) { btn.disabled = true; btn.textContent = '⏳ 调整中…'; }
+        WBApi.adjustPlan(plan, n, profile).then(function (data) {
+          if (!data || !data.plan) throw new Error('plan empty');
+          var adjusted = data.plan;
+          adjusted.generated_at = new Date().toISOString();
+          adjusted.profile = profile || null;
+          WBStore.savePlan(adjusted);
+          alert('✅ 计划已调整为每次 ' + n + ' 分钟！');
+          renderAiPlan(adjusted, profile);
+        }).catch(function (err) {
+          alert('⚠️ ' + (err.userMessage || '调整失败，请稍后再试'));
+          if (btn) { btn.disabled = false; btn.textContent = '⏱ 调整时长'; }
+        });
+      }
+
+      /** 用当前画像重新调用 AI 生成计划（成功刷新，失败提示） */
+      function regenPlan(profile) {
+        var regen = document.getElementById('regenPlanBtn');
+        if (regen) {
+          regen.disabled = true;
+          regen.textContent = '⏳ 生成中…';
+        }
+        WBApi.generatePlan(profile || {}).then(function (data) {
+          if (!data || !data.plan) throw new Error('plan empty');
+          var plan = data.plan;
+          plan.generated_at = new Date().toISOString();
+          plan.profile = profile || null;
+          WBStore.savePlan(plan);
+          renderAiPlan(plan, profile);
+        }).catch(function (err) {
+          var msg = err.userMessage || '生成失败，请稍后再试';
+          alert('⚠️ ' + msg);
+          if (regen) {
+            regen.disabled = false;
+            regen.textContent = '🔄 重新生成';
+          }
+        });
+      }
+
+      /** 渲染今日推荐（本地随机，离线可用） */
+      function renderToday(exercises) {
+        var picks = [];
+        var used = {};
+        ['chest', 'back', 'shoulders', 'upper legs', 'waist', 'upper arms'].forEach(function (part) {
+          var pool = exercises.filter(function (ex) {
+            return ex.body_part === part && !used[ex.id];
+          });
+          if (pool.length) {
+            var pick = pool[Math.floor(Math.random() * pool.length)];
+            picks.push(pick);
+            used[pick.id] = true;
+          }
+        });
+        while (picks.length < 5) {
+          var extra = exercises[Math.floor(Math.random() * exercises.length)];
+          if (!used[extra.id]) {
+            picks.push(extra);
+            used[extra.id] = true;
+          }
+        }
+
+        var html = picks.map(function (ex) {
+          var rec = WBData.getRecommendedSets(ex);
+          return (
+            '<div class="plan-item" data-id="' + ex.id + '">' +
+              '<img class="plan-img" src="' + ex.image + '" alt="' + ex.name + '" loading="lazy">' +
+              '<div class="plan-body">' +
+                '<div class="plan-name">' + ex.name + '</div>' +
+                '<div class="plan-meta">' + WBData.bodyPartZh(ex.body_part) + ' · ' +
+                  WBData.targetZh(ex.target) + ' · ' + WBData.equipmentZh(ex.equipment) + '</div>' +
+              '</div>' +
+              '<div class="plan-reps">' +
+                '<div class="reps-num">' + rec.sets + ' × ' + rec.reps + '</div>' +
+                '<div class="reps-label">' + rec.rest + '</div>' +
+              '</div>' +
+            '</div>'
+          );
+        }).join('');
+
+        todayPlanEl.innerHTML =
+          '<div style="background:var(--bg-surface);border:1px solid var(--border-light);' +
+          'border-radius:var(--radius-lg);padding:16px;">' + html + '</div>';
+        bindItemClick(todayPlanEl);
+      }
+
+      /** 启动 */
+      function init() {
+        var profile = WBStore.getProfile();
+        var plan = WBStore.getPlan();
+
+        // 加载动作库（AI 计划动作卡需要反查图片/中文）
+        WBData.fetchExercises().then(function (exercises) {
+          exercises.forEach(function (ex) { exMap[String(ex.id)] = ex; });
+          renderAiPlan(plan, profile);
+          renderToday(exercises);
+        }).catch(function () {
+          // 数据加载失败：计划卡降级显示（无图片反查），今日推荐报错
+          renderAiPlan(plan, profile);
+          todayPlanEl.innerHTML =
+            '<div class="state-hint"><span class="state-icon">⚠️</span>' +
+            '<p>数据加载失败，请刷新重试。</p></div>';
+        });
+      }
+
+      if (document.readyState === 'loading') {
+        document.addEventListener('DOMContentLoaded', init);
+      } else {
+        init();
+      }
+    })();
+  </script>
+</body>
+</html>
