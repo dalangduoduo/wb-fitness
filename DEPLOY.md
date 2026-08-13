@@ -124,6 +124,69 @@ sudo certbot --nginx -d your-domain.com
 
 ---
 
+---
+
+## 方式四：Vercel 部署（完整 AI 功能 · 免费 · 适合分享）
+
+Vercel 免费版托管静态资源（HTML/CSS/JS/图片/动图/数据）+ Serverless 函数运行
+后端 API。**零服务器成本，自动 HTTPS，push 即部署**，最适合分享给 3~10 个朋友。
+
+### 前提
+
+- 代码已推送到 GitHub（方式三之前的步骤）
+- 一个 DeepSeek API Key（platform.deepseek.com 获取）
+
+### 第 1 步：导入仓库
+
+1. 打开 https://vercel.com → 用 GitHub 账号登录
+2. 点 **Add New → Project** → 选 `dalangduoduo/wb-fitness` 仓库 → **Import**
+3. 配置页面保持默认（`vercel.json` 已自动配置好）：
+   - Framework Preset：**Other**（不用选 Next.js）
+   - Root Directory：`./`（项目根）
+   - Build Command：留空（纯静态，无需构建）
+   - Install Command：`cd backend && npm install --production`（已在 vercel.json）
+
+### 第 2 步：设置环境变量（第 9 步 · API Key）
+
+在 Deploy 按钮上方的 **Environment Variables** 区域添加：
+
+| Name | Value |
+|------|-------|
+| `AI_API_KEY` | `sk-你的DeepSeek密钥` |
+| `AI_PROVIDER` | `deepseek`（可选，默认即 deepseek） |
+| `AI_MODEL` | `deepseek-chat`（可选，默认即 deepseek-chat） |
+
+> ⚠️ **千万不要**把 Key 写进代码或 .env 提交到 GitHub——只在 Vercel 控制台
+> 这里设置，加密存储在 Vercel，前端永远接触不到。
+
+### 第 3 步：Deploy
+
+点 **Deploy**，等 1~3 分钟。Vercel 会自动：
+- 安装后端依赖（express/cors/dotenv，极小）
+- 把 HTML/CSS/JS/images/videos/data 作为静态资源上 CDN
+- 把 `api/index.js` 部署为 Serverless 函数处理 `/api/*`
+
+部署完成后拿到地址 `https://wb-fitness-xxx.vercel.app`，发给小伙伴即可。
+AI 教练功能完整可用，手机浏览器也完美适配。
+
+### 日常运维
+
+| 操作 | 方法 |
+|------|------|
+| 更新代码 | 本地改完 `git push` → Vercel 自动重新部署（约 1~2 分钟） |
+| 改 API Key | Vercel 项目 Settings → Environment Variables → 改值 → Redeploy |
+| 换 AI 模型 | 改 `AI_PROVIDER`/`AI_MODEL` 环境变量 → Redeploy |
+| 看日志 | Vercel 项目 → Functions → 看实时调用日志 |
+| 免费额度 | Hobby 版 100GB 带宽/月（127M 动图约够 800 次完整浏览） |
+
+### 注意事项
+
+- **带宽**：videos 127M 是大头，免费版 100GB/月够 3~10 人日常使用；流量大时考虑云服务器（方式三）
+- **冷启动**：Serverless 函数闲置后首次调用有 ~1s 冷启动延迟，属正常
+- **函数大小**：后端依赖极小（express/cors/dotenv），exercises.json 作为静态资源由 CDN 提供，不占函数体积
+
+---
+
 ## 环境变量表（backend/.env）
 
 | 变量 | 默认 | 说明 |
