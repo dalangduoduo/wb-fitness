@@ -65,7 +65,12 @@ app.use((err, req, res, next) => {
   res.status(500).json({ ok: false, code: 'INTERNAL', message: '服务器内部错误，请稍后再试。' });
 });
 
-app.listen(PORT, () => {
+// 导出 app 供 Vercel Serverless 复用（被 require 时不启动监听）
+module.exports = app;
+
+// 仅当直接运行（node server.js）时启动监听，Vercel 环境下被 require 不监听
+if (require.main === module) {
+  app.listen(PORT, () => {
   console.log('┌──────────────────────────────────────────────┐');
   console.log('│  我AI健身 · AI 教练后端已启动                │');
   console.log('└──────────────────────────────────────────────┘');
@@ -74,4 +79,5 @@ app.listen(PORT, () => {
   console.log('  ➜ AI 服务商: ' + (process.env.AI_PROVIDER || 'deepseek') + ' / ' + (process.env.AI_MODEL || 'deepseek-chat'));
   console.log('  ➜ API Key:   ' + (ai.isConfigured() ? '已配置 ✓' : '未配置（AI 功能走本地规则兜底）'));
   console.log('  ➜ 动作数据:  ' + exService.getCached().length + ' 条已加载');
-});
+  });
+}

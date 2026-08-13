@@ -9,7 +9,8 @@
 const path = require('path');
 const fs = require('fs');
 
-const DATA_PATH = path.join(__dirname, '..', '..', 'data', 'exercises.json');
+const DATA_PATH = process.env.WB_DATA_PATH
+  || path.join(__dirname, '..', '..', 'data', 'exercises.json');
 
 /** 6 大分类 → body_part 映射（与前端一致） */
 const CATEGORIES = [
