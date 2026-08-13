@@ -55,19 +55,19 @@ async function ensureData(host) {
 module.exports = async function handler(req, res) {
   try {
     await ensureData(req && req.headers && req.headers.host);
+    return app(req, res);
   } catch (e) {
-    console.error('[vercel handler] 数据加载失败:', e.message);
+    console.error('[vercel handler] 异常:', e && e.stack ? e.stack : e);
     if (res && typeof res.status === 'function' && typeof res.json === 'function') {
       return res.status(500).json({
         ok: false,
-        code: 'DATA_LOAD_FAILED',
-        message: '动作数据库加载失败，请稍后再试。',
-        devMessage: String(e && e.message)
+        code: 'HANDLER_ERROR',
+        message: '服务暂时不可用，请稍后再试。',
+        devMessage: String(e && (e.message || e))
       });
     }
     throw e;
   }
-  return app(req, res);
 };
 
 // 供测试与排查使用（Vercel 只调用默认导出，不影响生产）
