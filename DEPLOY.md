@@ -144,7 +144,7 @@ Vercel 免费版托管静态资源（HTML/CSS/JS/图片/动图/数据）+ Server
    - Framework Preset：**Other**（不用选 Next.js）
    - Root Directory：`./`（项目根）
    - Build Command：留空（纯静态，无需构建）
-   - Install Command：`cd backend && npm install --production`（已在 vercel.json）
+   - Install Command：留空（依赖由**根目录 `package.json`** 管理，Vercel 自动 `npm install`）
 
 ### 第 2 步：设置环境变量（第 9 步 · API Key）
 
@@ -177,6 +177,19 @@ AI 教练功能完整可用，手机浏览器也完美适配。
 | 改 API Key | Vercel 项目 Settings → Environment Variables → 改值 → Redeploy |
 | 换 AI 模型 | 改 `AI_PROVIDER`/`AI_MODEL` 环境变量 → Redeploy |
 | 看日志 | Vercel 项目 → Functions → 看实时调用日志 |
+
+### 常见坑（务必阅读）
+
+**⚠️ Serverless 函数依赖必须在根目录 `package.json` 声明**
+Vercel 打包 `api/` 目录的函数时，模块解析只认**项目根目录的 `node_modules`**。
+不要把 `installCommand` 设成 `cd backend && npm install`——那样依赖会装在
+`backend/node_modules`，函数 `require('express')` 在模块加载阶段直接崩溃，
+页面报 `FUNCTION_INVOCATION_FAILED`（且本地测试一切正常，极具迷惑性）。
+根目录 `package.json` 已声明 express/cors/dotenv，保持现状即可。
+
+**⚠️ 预览地址需要登录是正常的**
+部署详情页里的 `xxx-xxx.vercel.app` 是 Preview 地址，默认开启 Vercel 登录保护。
+发给小伙伴请用 **Production 域名**（项目页 Domains 里的 `xxx.vercel.app`），它是公开的。
 | 免费额度 | Hobby 版 100GB 带宽/月（127M 动图约够 800 次完整浏览） |
 
 ### 注意事项
