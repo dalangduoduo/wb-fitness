@@ -215,6 +215,8 @@
        * @param {number} target - 目标值
        */
       function animateNumber(el, target) {
+        if (el.dataset.animating === '1') return; // 防重复，避免多次动画导致闪烁
+        el.dataset.animating = '1';
         var duration = 950;
         var startTime = null;
         function step(ts) {
@@ -222,7 +224,11 @@
           var p = Math.min((ts - startTime) / duration, 1);
           p = 1 - Math.pow(1 - p, 3); // easeOutCubic
           el.textContent = Math.round(target * p).toLocaleString();
-          if (p < 1) requestAnimationFrame(step);
+          if (p < 1) {
+            requestAnimationFrame(step);
+          } else {
+            el.dataset.animating = ''; // 动画完成清除标记
+          }
         }
         requestAnimationFrame(step);
       }
@@ -626,6 +632,8 @@
 
       // 页面加载完成启动（滚动动画在数据渲染完成后初始化）
       function boot() {
+        if (window.__wbBooted) return; // 防重复初始化
+        window.__wbBooted = true;
         init();
         initReveal('.reveal');
         initReveal('.reveal-stagger');

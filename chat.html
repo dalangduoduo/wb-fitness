@@ -114,14 +114,18 @@
        * @param {string} who - 'ai' | 'user'
        * @param {string|HTMLElement} content - 文本或节点
        */
-      function addMessage(who, content) {
+      function addMessage(who, content, isHtml) {
         var msg = document.createElement('div');
         msg.className = 'chat-msg ' + who;
         var avatar = who === 'ai' ? '🤖' : '🧑';
         var bubble = document.createElement('div');
         bubble.className = 'msg-bubble';
         if (typeof content === 'string') {
-          bubble.textContent = content;
+          if (isHtml) {
+            bubble.innerHTML = content;
+          } else {
+            bubble.textContent = content;
+          }
         } else {
           bubble.appendChild(content);
         }
@@ -264,9 +268,14 @@
       /** 是否探测到后端 AI（在线模式标记） */
       var aiOnline = false;
 
-      /** 轻量 Markdown 渲染：转义 HTML 后处理 粗体/行内代码/换行/列表/标题 */
+      /** 轻量 Markdown 渲染：兼容 AI 意外输出 HTML 标签，转义后处理 粗体/行内代码/换行/列表/标题 */
       function renderMd(text) {
         var esc = String(text)
+          .replace(/<br\s*\/?>/gi, '\n')           // 把 HTML <br> 换成换行
+          .replace(/<strong>([^<]*)<\/strong>/gi, '**$1**') // 把 HTML <strong> 换成 markdown 粗体
+          .replace(/<em>([^<]*)<\/em>/gi, '*$1*')   // 斜体
+          .replace(/<[^>]+>/g, '');                 // 去掉剩余任何 HTML 标签
+        esc = esc
           .replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;')
           .replace(/"/g, '&quot;');
         esc = esc
@@ -294,7 +303,7 @@
           removeTyping();
           history.push({ role: 'user', content: q }, { role: 'assistant', content: data.reply });
           if (history.length > 12) history = history.slice(-12);
-          addMessage('ai', renderMd(data.reply));
+          addMessage('ai', renderMd(data.reply), true);
           if (data.exercises && data.exercises.length) {
             addMessage('ai', replyCards(data.exercises));
           }
@@ -302,7 +311,7 @@
         var fallback = function (err) {
           removeTyping();
           var reply = buildReply(q);
-          addMessage('ai', renderMd(reply.text));
+          addMessage('ai', renderMd(reply.text), true);
           if (reply.cards && reply.cards.length) addMessage('ai', replyCards(reply.cards));
           if (err && !WBApi.isNotConfigured(err)) {
             addMessage('ai', '（AI 服务暂不可用：' + (err.userMessage || err.message || '未知错误') +
@@ -361,7 +370,7 @@
         var goalTxt = profile && profile.goal
           ? '你的目标：' + (WBService.GOAL_RULES[profile.goal] || {}).label + '，每周 ' + profile.daysPerWeek + ' 天。'
           : '你还没有训练档案，回答会偏通用；建议先建立画像。';
-        addMessage('ai', greet + '我是你的 AI 健身教练 🤖\n' + goalTxt + '\n\n试试下面的快捷问题，或直接输入你的问题：');
+        addMessage('ai', renderMd(greet + '我是你的 AI 健身教练 🤖\n' + goalTxt + '\n\n试试下面的快捷问题，或直接输入你的问题：'), true);
       }).catch(function () {
         statusEl.textContent = '数据加载失败，请确认通过本地服务器访问';
         addMessage('ai', '⚠️ 动作数据加载失败。请通过本地服务器或 GitHub Pages 访问本网站。');
